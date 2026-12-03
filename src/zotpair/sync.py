@@ -310,7 +310,7 @@ def _run(
     for conflict, choice in plan.applied:
         log.event("choice", fingerprint=conflict.fingerprint, type=conflict.type, choice=choice)
     after = read_trees(api, pair, state)
-    state.snapshot = build_snapshot(pair.cfg, state, after)
+    state.snapshot = build_snapshot(pair.cfg, state, trees, after, applier.written_keys)
     done_file = None
     if state.session is not None:
         if state.session.conflicts_file:

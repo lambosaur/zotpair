@@ -1255,12 +1255,22 @@ class Planner:
                     )
 
 
-def build_snapshot(cfg: Config, state: State, trees: dict[Side, Tree]) -> dict[str, SideSnap]:
-    """Return the snapshot of both trees for the matched items and all tree folders."""
-    planner = Planner(cfg, state, trees["personal"], trees["group"])
+def build_snapshot(
+    cfg: Config,
+    state: State,
+    before: dict[Side, Tree],
+    after: dict[Side, Tree],
+    written: dict[Side, set[str]],
+) -> dict[str, SideSnap]:
+    """Return the snapshot of both trees for the matched items and all tree folders.
+
+    An object takes its state from `after` (read after the writes) when this run wrote it or did
+    not see it before; else from `before` (read for the plan). A change that someone made during
+    the run then differs from the snapshot, and the next run carries it.
+    """
+    planner = Planner(cfg, state, after["personal"], after["group"])
     result: dict[str, SideSnap] = {}
     for side in SIDES:
-        tree = trees[side]
         snap = SideSnap()
         keys = (
             [m.personal for m in state.items]
@@ -1268,11 +1278,15 @@ def build_snapshot(cfg: Config, state: State, trees: dict[Side, Tree]) -> dict[s
             else [k for m in state.items for k in m.group]
         )
         for key in keys:
-            item = tree.items.get(key)
+            fresh = key in written[side] or key not in before[side].items
+            item = (after if fresh else before)[side].items.get(key)
             if item is None:
                 continue
             snap.items[key] = planner.item_snap(item)
-        for key, folder in tree.folders.items():
+        folders = {**after[side].folders}
+        folders.update({k: f for k, f in before[side].folders.items() if k in folders})
+        folders.update({k: after[side].folders[k] for k in written[side] if k in after[side].folders})
+        for key, folder in folders.items():
             snap.folders[key] = FolderSnap(
                 name=folder.name, parent=folder.parent, version=folder.version
             )

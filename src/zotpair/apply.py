@@ -82,6 +82,8 @@ class Applier:
         self.review: dict[Side, str | None] = {s: trees[s].review for s in SIDES}
         self.written = 0
         self.versions: dict[tuple[Side, str], int] = {}  # versions returned by this run's writes
+        # Objects written in this run (for a note: its parent item); the snapshot re-reads them.
+        self.written_keys: dict[Side, set[str]] = {"personal": set(), "group": set()}
 
     # ---- resolution of references ----
 
@@ -131,6 +133,11 @@ class Applier:
             version = version or result.library_version
             if version:
                 self.versions[(side, key)] = int(version)
+            self.written_keys[side].add(self._parent_of(side, key) or key)
+
+    def _parent_of(self, side: Side, key: str) -> str | None:
+        """Return the parent item of a child note read in the tree, or None."""
+        return next((i.key for i in self.trees[side].items.values() if key in i.notes), None)
 
     def _full(self, side: Side, key: str) -> dict[str, Any]:
         """Return the object as read, so an update is safe with patch or replace semantics."""
@@ -251,6 +258,7 @@ class Applier:
                             continue
                         key = str(result.successful[index]["key"])
                         self.guard.created_folder(side, key)
+                        self.written_keys[side].add(key)
                         if action.source is None:
                             self.review[side] = key
                         elif side == "group":
@@ -329,6 +337,7 @@ class Applier:
                     key = str(result.successful[index]["key"])
                     self.guard.created_item(side, key)
                     self._record_created_item(action, key)
+                    self.written_keys[side].add(key)
                     source = action.source.key if action.source else None
                     self._logged(side, "create", item=key, source=source, to=action.where)
                 self.save()
@@ -409,6 +418,7 @@ class Applier:
                         else KeyPair(key, action.source.key)
                     )
                     self.state.notes.append(pair)
+                    self.written_keys[side].add(str(objects[index]["parentItem"]))
                     self._logged(side, "create_note", item=key, source=action.source.key)
                 self.save()
                 self._raise_failed(side, "items", objects, result)
@@ -488,6 +498,7 @@ class Applier:
                 key = str(result.successful[0]["key"])
                 self.guard.created_item("group", key)
                 self.api.upload_file(self.libs["group"], key, stripped, action.filename)
+                self.written_keys["group"].add(parent)
                 self._logged(
                     "group", "upload_pdf", item=key, parent=parent, annotations_removed=removed
                 )
@@ -531,6 +542,7 @@ class Applier:
             version = self._version(action.side, action.key, action.version)
             self.api.delete_collection(self.libs[action.side], action.key, version)
             self.written += 1
+            self.written_keys[action.side].add(action.key)
             self.state.folders = [
                 p for p in self.state.folders if getattr(p, action.side) != action.key
             ]

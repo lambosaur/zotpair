@@ -331,3 +331,23 @@ def test_forced_delete_two_writes_same_item_no_412(env: Env) -> None:
     first_sync(env)
     review = zot.collection_by_name(GROUP, "00_to_remove")
     assert zot.lib(GROUP).items[gx]["collections"] == [review]
+
+
+def test_change_during_run_crosses_next_run(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    gb = env.group_item(b)
+    zot.edit(PERSONAL, a, tags=[{"tag": "shared:x"}])  # one write in the next run
+
+    def collaborator(fake: FakeZotero, count: int) -> None:
+        if count == 1:  # after zotpair read both trees, before its first write
+            fake.edit(GROUP, gb, tags=[{"tag": "shared:during"}])
+
+    zot.before_write = collaborator
+    zot.write_count = 0
+    first_sync(env)
+    zot.before_write = None
+    first_sync(env)
+    assert zot.tags(PERSONAL, b) == ["shared:during"]
