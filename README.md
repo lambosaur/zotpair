@@ -26,7 +26,9 @@ Zotero's own sync moves the changes to and from zotero.org.
 | System         | macOS or Linux. Python 3.11 or later (uv or pipx installs it for you).                    |
 
 zotpair supports Zotero 10 and later, through version 3 of the local API.
-It is tested on Zotero 10.0.9.
+Its reads were checked on Zotero 10.0.9.
+Its writes are checked by opt-in tests against a real Zotero (`tests/integration/README.md`);
+run them on a test group before your first real sync.
 Each log records the Zotero version and the schema version of the run.
 
 ## Installation

@@ -32,10 +32,13 @@ zotpair = ["py.typed"]
 [tool.setuptools_scm]
 version_file = "src/zotpair/_version.py"
 fallback_version = "0.0.0"
+# Only version tags (vX.Y.Z) give the version; other tags, such as review/pre-v1, are ignored.
+tag.strict = true
 
 [tool.pytest.ini_options]
-addopts = "-ra"
+addopts = "-ra -m 'not integration'"
 testpaths = ["tests"]
+markers = ["integration: needs a running Zotero 10 and a test group (tests/integration/README.md)"]
 # A warning fails the tests. The test PDF has a form widget without a form, on purpose.
 filterwarnings = ["error", "ignore:This document has 1 form widget"]
 

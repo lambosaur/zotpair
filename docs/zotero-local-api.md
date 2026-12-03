@@ -32,7 +32,9 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 
 ## Open points
 
-Check each point with a write to a test group before the first real sync.
+`tests/integration/test_real_zotero.py` checks each point that a test names below, on a test group:
+`ZOTPAIR_IT_GROUP=<id> pixi run pytest -m integration`.
+Run it before the first real sync, then tick the points that pass.
 
 - [ ] Multi-object `POST` with `key` and `version` patches
       or replaces objects. zotpair sends whole objects, so both answers are safe.

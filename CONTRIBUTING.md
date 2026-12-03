@@ -40,8 +40,11 @@ If a formatter stops a commit, run `git add` and repeat the commit.
 - `tests/fake_zotero.py` is a fake of the local API that keeps libraries in memory.
   The tests never reach a real Zotero.
 - `tests/test_acceptance.py` holds one test for each acceptance case of the specification.
-- Integration tests with a real Zotero 10 run by hand, on a test group and a test collection.
-  Use a separate `ZOTPAIR_HOME`, so that the test pair does not mix with your real pairs:
+- `tests/integration/` checks the open points of the local API against a real Zotero 10.
+  These tests run only on request: `ZOTPAIR_IT_GROUP=<test group id> pixi run pytest -m integration`.
+  See `tests/integration/README.md`.
+- To try a whole sync by hand, use a test group, a test collection, and a separate `ZOTPAIR_HOME`,
+  so that the test pair does not mix with your real pairs:
 
   ```sh
   ZOTPAIR_HOME=/tmp/zotpair-test pixi run zotpair init test

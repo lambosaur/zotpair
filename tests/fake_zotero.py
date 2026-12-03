@@ -1,7 +1,9 @@
 """A stateful fake of the Zotero 10 local API, served through `httpx.MockTransport`.
 
-It keeps libraries in memory and answers the requests that zotpair sends. Its JSON follows what
-the real local API returned on Zotero 10.0.9 (see docs/zotero-local-api.md).
+It keeps libraries in memory and answers the requests that zotpair sends. Its read answers
+follow what the real local API returned on Zotero 10.0.9; its write answers follow the web API
+documentation, and tests/integration checks them against a real Zotero
+(see docs/zotero-local-api.md).
 """
 
 from __future__ import annotations
