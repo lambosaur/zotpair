@@ -316,13 +316,17 @@ def _run(
         if state.session.conflicts_file:
             done_file = pair.folder / state.session.conflicts_file
         state.session = None
-    state.last_run = {"time": iso(), "result": "ok", "written": written}
+    result = "warnings" if applier.warnings else "ok"
+    state.last_run = {"time": iso(), "result": result, "written": written}
     state.save(state_path)
     if done_file is not None:  # only after the save: state.json never names a missing file
         done_file.unlink(missing_ok=True)
     log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
     logs.prune(pair.folder / "logs", pair.cfg.logs_keep, protect=log.session)
-    console.say(f"Done: {written} objects written.")
+    if applier.warnings:
+        console.say(f"Done with {applier.warnings} warnings: {written} objects written.")
+    else:
+        console.say(f"Done: {written} objects written.")
     return Exit.OK
 
 

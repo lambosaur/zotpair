@@ -171,6 +171,7 @@ def test_one_group_duplicate_trashed(env: Env) -> None:
 
 # 8
 def test_same_doi_added_on_both_sides(env: Env, tmp_path: Path) -> None:
+    env.configure("push: none", "push: stripped_pdf_on_create")  # a match must not upload
     zot = env.zot
     first_sync(env)
     pdf = make_pdf(tmp_path / "p.pdf")

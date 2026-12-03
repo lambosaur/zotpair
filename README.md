@@ -86,6 +86,7 @@ PDF push is off by default (`attachments: push: none`).
 With `push: stripped_pdf_on_create`,
 zotpair uploads a copy of each PDF without annotations when it creates the group copy of an item.
 Items synced before you turn it on get no PDF.
+A failed upload (no file-edit right, full storage) is retried at the next runs, and each run says so.
 Group files count against the zotero.org storage of the group owner.
 
 zotpair never deletes an item.

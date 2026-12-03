@@ -12,6 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
+import pikepdf
+
+from zotpair import pdf
 from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
 from zotpair.errors import ApiError, PreconditionFailed, WriteGuardError
 from zotpair.guard import WriteGuard
@@ -26,7 +29,6 @@ from zotpair.model import (
     other,
     tag_names,
 )
-from zotpair.pdf import strip_annotations
 from zotpair.plan import (
     Action,
     CreateFolder,
@@ -42,7 +44,7 @@ from zotpair.plan import (
     UpdateNote,
     UploadPdf,
 )
-from zotpair.state import ItemMatch, KeyPair, PendingCreate, State
+from zotpair.state import ItemMatch, KeyPair, PendingCreate, PendingUpload, State
 
 A = TypeVar("A", bound=Action)
 # Keys that a field update must never carry: the applier sets them itself, after the guard checks.
@@ -81,6 +83,8 @@ class Applier:
         self.warn = warn
         self.review: dict[Side, str | None] = {s: trees[s].review for s in SIDES}
         self.written = 0
+        self.warnings = 0
+        self.retry = list(state.pending_uploads)  # failed uploads of earlier runs
         self.versions: dict[tuple[Side, str], int] = {}  # versions returned by this run's writes
         # Objects written in this run (for a note: its parent item); the snapshot re-reads them.
         self.written_keys: dict[Side, set[str]] = {"personal": set(), "group": set()}
@@ -228,6 +232,7 @@ class Applier:
         self._update_items(of(UpdateItem))
         self._notes(of(CreateNote), of(UpdateNote), of(TrashNote))
         self._uploads(of(UploadPdf))
+        self._retry_uploads()
         self._reviews(of(ReviewItem))
         self._delete_folders(of(DeleteFolder))
         return self.written
@@ -458,31 +463,59 @@ class Applier:
                 self.save()
                 self._raise_failed(side, "items", objects, result)
 
+    def _warn(self, message: str, item: str, level: str = "warning") -> None:
+        self.warnings += 1
+        self.warn(message)
+        self.log.event(level, item=item, message=message)
+
+    def _stripped(self, attachment: str, filename: str, parent: str, tmp: Path) -> Path | None:
+        """Return a copy of the personal PDF without annotations, or None (with a warning)."""
+        label = f'PDF "{filename}" of personal item {parent}'
+        try:
+            source = self.api.file_path(self.libs["personal"], attachment)
+        except ApiError as exc:
+            self._warn(f"{label} not uploaded: {exc}", parent)
+            return None
+        if source is None or not source.is_file():
+            self._warn(f"{label} has no local file; not uploaded. Metadata is synced.", parent)
+            return None
+        stripped = tmp / filename
+        try:
+            pdf.strip_annotations(source, stripped)
+        except (pikepdf.PdfError, OSError, ValueError) as exc:
+            self._warn(f"{label} not uploaded: annotation removal failed ({exc}).", parent, "error")
+            return None
+        return stripped
+
+    def _upload(self, key: str, stripped: Path, filename: str, attachment: str, parent: str) -> bool:
+        """Upload a file to a group attachment item; on failure, keep it for the next run."""
+        try:
+            self.api.upload_file(self.libs["group"], key, stripped, filename)
+        except ApiError as exc:
+            self._warn(
+                f'PDF "{filename}" not uploaded to group attachment {key} ({exc}); '
+                "zotpair will retry at the next run.",
+                parent,
+            )
+            pending = PendingUpload(attachment, key, filename)
+            if pending not in self.state.pending_uploads:
+                self.state.pending_uploads.append(pending)
+            return False
+        self.state.pending_uploads = [
+            p for p in self.state.pending_uploads if p.group_attachment != key
+        ]
+        self.written_keys["group"].add(parent)
+        return True
+
     def _uploads(self, uploads: list[UploadPdf]) -> None:
         for action in uploads:
             assert action.parent is not None  # noqa: S101 - set by the planner
             parent = self.item_key(action.parent, "group")
-            self.guard.item("group", parent, f'upload PDF "{action.filename}"')
-            source = self.api.file_path(self.libs["personal"], action.attachment)
-            if source is None or not source.is_file():
-                message = (
-                    f'PDF "{action.filename}" of personal item {action.parent.key} '
-                    "has no local file; not uploaded. Metadata is synced."
-                )
-                self.warn(message)
-                self.log.event("warning", item=action.parent.key, message=message)
-                continue
+            filename = Path(action.filename).name or f"{action.attachment}.pdf"
+            self.guard.item("group", parent, f'upload PDF "{filename}"')
             with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
-                stripped = Path(tmp) / action.filename
-                try:
-                    removed = strip_annotations(source, stripped)
-                except Exception as exc:  # noqa: BLE001 - any PDF error skips this upload only
-                    message = (
-                        f'PDF "{action.filename}" of personal item {action.parent.key} '
-                        f"not uploaded: annotation removal failed ({exc})."
-                    )
-                    self.warn(message)
-                    self.log.event("error", item=action.parent.key, message=message)
+                stripped = self._stripped(action.attachment, filename, action.parent.key, Path(tmp))
+                if stripped is None:
                     continue
                 attachment = {
                     "itemType": "attachment",
@@ -490,18 +523,38 @@ class Applier:
                     "linkMode": "imported_file",
                     "title": action.title,
                     "contentType": "application/pdf",
-                    "filename": action.filename,
+                    "filename": filename,
                     "tags": [],
                 }
                 result = self._post("group", "items", [attachment], create=True)
                 self._raise_failed("group", "items", [attachment], result)
                 key = str(result.successful[0]["key"])
                 self.guard.created_item("group", key)
-                self.api.upload_file(self.libs["group"], key, stripped, action.filename)
-                self.written_keys["group"].add(parent)
-                self._logged(
-                    "group", "upload_pdf", item=key, parent=parent, annotations_removed=removed
+                if self._upload(key, stripped, filename, action.attachment, parent):
+                    self._logged("group", "upload_pdf", item=key, parent=parent)
+            self.save()
+
+    def _retry_uploads(self) -> None:
+        """Upload again the files that an earlier run could not upload."""
+        for pending in list(self.state.pending_uploads):
+            if pending not in self.retry:
+                continue  # added in this run: retried by the next one
+            self.guard.created_item("group", pending.group_attachment)  # zotpair created it
+            with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
+                stripped = self._stripped(
+                    pending.personal_attachment,
+                    pending.filename,
+                    pending.personal_attachment,
+                    Path(tmp),
                 )
+                if stripped is not None and self._upload(
+                    pending.group_attachment,
+                    stripped,
+                    pending.filename,
+                    pending.personal_attachment,
+                    pending.group_attachment,
+                ):
+                    self._logged("group", "upload_pdf", item=pending.group_attachment, retry=True)
             self.save()
 
     def _reviews(self, reviews: list[ReviewItem]) -> None:

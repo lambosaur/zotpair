@@ -185,10 +185,16 @@ class LocalApi:
         return result
 
     def file_path(self, lib: Library, key: str) -> Path | None:
-        """Return the local path of the file of an attachment, or None if it has no file."""
+        """Return the local path of the file of an attachment, or None if it has no file.
+
+        Raises:
+            ApiError: Zotero answered with an error other than 404.
+        """
         response = self._send("GET", f"{lib.prefix}/items/{key}/file/view/url")
-        if response.status_code != 200:
+        if response.status_code == 404:
             return None
+        if response.status_code != 200:
+            raise ApiError(f"File address of attachment {key} returned HTTP {response.status_code}.")
         parsed = urlparse(response.text.strip())
         if parsed.scheme != "file":
             return None
@@ -299,7 +305,9 @@ class LocalApi:
         if auth.get("exists"):
             return
         url = str(auth["url"])
-        if urlparse(url).hostname not in LOCAL_HOSTS and not url.startswith("/"):
+        if url.startswith("/") and not url.startswith("//"):
+            url = str(self.client.base_url.join(url))  # a path on the Zotero server
+        if urlparse(url).hostname not in LOCAL_HOSTS:
             raise ApiError(f"Upload of {item_key}: the upload address is not on localhost ({url}).")
         payload = auth.get("prefix", "").encode() + content + auth.get("suffix", "").encode()
         upload = self._send(

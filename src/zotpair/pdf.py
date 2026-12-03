@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pikepdf
@@ -37,7 +38,9 @@ def strip_annotations(source: Path, target: Path) -> int:
     """
     removed = 0
     widgets = False
-    with pikepdf.open(source) as pdf:
+    work = target.with_name(target.name + ".source")
+    shutil.copyfile(source, work)  # work on a copy: the personal file is only read
+    with pikepdf.open(work) as pdf:
         for page in pdf.pages:
             annots = page.obj.get("/Annots")
             if annots is None:
@@ -58,6 +61,7 @@ def strip_annotations(source: Path, target: Path) -> int:
             # The form fields point to the removed widget annotations.
             del pdf.Root["/AcroForm"]
         pdf.save(target)
+    work.unlink()
     left = count_annotations(target)
     if left:
         raise ValueError(f"{left} annotations are still in the copy of {source.name}")
