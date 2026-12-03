@@ -4,7 +4,8 @@
 flavor = "standard"
 line_length = 102
 disable = ["MD033", "MD041"]
-exclude = []
+# Machine-made audit reports keep the block format of their tool.
+exclude = ["docs/review/*/dishonest-code-audit/**"]
 force_exclude = true
 
 [MD004]
