@@ -58,7 +58,8 @@ class MatchResult:
 
     pairs: list[tuple[str, list[str]]] = field(default_factory=list)  # personal, group keys
     group_duplicates: list[tuple[str, str]] = field(default_factory=list)  # matched personal, group
-    personal_duplicates: list[tuple[str, str]] = field(default_factory=list)  # personal, its twin
+    # personal item, and the item with the same identifier (a group item or another personal item)
+    personal_duplicates: list[tuple[str, str]] = field(default_factory=list)
     identity: list[tuple[str, str]] = field(default_factory=list)  # personal, group
     new_personal: list[str] = field(default_factory=list)  # to create in the group
     new_group: list[str] = field(default_factory=list)  # to create in the personal library
@@ -75,8 +76,8 @@ def match_items(
     Args:
         personal: unmatched personal items in the tree.
         group: unmatched group items in the tree.
-        matched_personal: personal items that already have a match (primary key of each match).
-        matched_group: group items that already have a match.
+        matched_personal: personal items that already have a match.
+        matched_group: every group key of every match (duplicates included).
 
     Returns:
         The new matches, the duplicates, the identity conflicts, and the items to create.

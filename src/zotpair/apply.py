@@ -238,6 +238,7 @@ class Applier:
         return self.written
 
     def _create_folders(self, creates: list[CreateFolder]) -> None:
+        """Create folders in passes: a folder waits until its parent exists on its side."""
         pending = list(creates)
         while pending:
             ready: list[tuple[CreateFolder, str | None]] = []
@@ -506,6 +507,7 @@ class Applier:
         return True
 
     def _uploads(self, uploads: list[UploadPdf]) -> None:
+        """Upload a copy without annotations of each PDF of the new group items."""
         for action in uploads:
             parent = self.item_key(action.parent, "group")
             filename = Path(action.filename).name or f"{action.attachment}.pdf"

@@ -114,7 +114,7 @@ def read_trees(api: LocalApi, pair: Pair, state: State) -> dict[Side, Tree]:
 
 
 def print_plan(plan: Plan, console: Console) -> None:
-    """Print the plan: counts, then each action."""
+    """Print the plan: counts, notes, applied choices, each action, warnings, conflicts."""
     counts = actions_by_side(plan.actions)
     total = len(plan.actions)
     console.say(f"Plan: {total} write{'s' if total != 1 else ''}.")
@@ -236,6 +236,7 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
                 )
             pair = resolve_pair(api, name, folder, cfg)
             return _run(pair, state, state_path, execute, api, console, log, run, server_id)
+        # A stop on conflicts records its own last_run; a rejected key is retried by run_sync.
         except ConflictsOpen as exc:
             with contextlib.suppress(OSError):
                 log.event("error", message=str(exc), exit=int(exc.exit_code))
@@ -274,6 +275,7 @@ def _run(
     run: int,
     server_id: str,
 ) -> Exit:
+    """Read the choices, plan, stop on conflicts or apply, then save the snapshot."""
     choices: dict[str, str] = {}
     session = state.session
     if session is not None and session.conflicts_file:

@@ -53,7 +53,10 @@ def load(text: str) -> Any:  # noqa: ANN401 - YAML can hold any value
 
 
 def dump(data: object) -> str:
-    """Write YAML in block style, in the order of the keys, with flow-style `FlowMap` values."""
+    """Return YAML text in block style, in the order of the keys.
+
+    `FlowMap` and `FlowList` values are written on one line.
+    """
     return yaml.dump(
         data,
         Dumper=_Dumper,

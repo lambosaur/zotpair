@@ -75,7 +75,7 @@ class LocalApi:
         self.key: str | None = None
         self.versions: dict[str, str] = {}  # Zotero app and schema versions, for the logs
 
-    # ---- reads ----
+    # ---- requests and reads ----
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:  # noqa: ANN401
         headers = {"Zotero-API-Version": "3", **kwargs.pop("headers", {})}

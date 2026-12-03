@@ -30,7 +30,7 @@ PAIR = "test"
 
 
 def make_pdf(path: Path, annotations: tuple[str, ...] = ("/Link", "/Highlight")) -> Path:
-    """Write a one-page PDF with annotations of the given subtypes (a widget without a form)."""
+    """Write a one-page PDF with annotations of the given subtypes (without /AcroForm)."""
     pdf = pikepdf.new()
     pdf.add_blank_page()
     annots = pikepdf.Array(

@@ -169,7 +169,7 @@ def authorize(
     wait: Callable[[], None],
     pair: str = "<pair>",
 ) -> str:
-    """Run the authorization flow and store the key. Return the key.
+    """Run the authorization flow and store the key. Return the key; `api.key` stays unset.
 
     Raises:
         AuthorizationError: no terminal, the dialog was denied, or a one-write key was given.

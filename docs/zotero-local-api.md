@@ -8,7 +8,7 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 
 | Fact                                                                                                                                    | How checked             |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `GET /api/` answers with headers `Zotero-Server-ID`, `X-Zotero-Version`, `Zotero-API-Version: 3`.                                       | Request                 |
+| `GET /api/` answers with headers `Zotero-Server-ID`, `X-Zotero-Version`, `Zotero-Schema-Version` (44), `Zotero-API-Version: 3`.         | Request                 |
 | `GET users/0/groups` lists the groups with `id` and `data.name`.                                                                        | Request                 |
 | `collections/<key>/items?includeTrashed=1` returns the items of the collection, their child items, and trashed items.                   | Request                 |
 | A trashed item has `data.deleted: true` and keeps its `collections`.                                                                    | Request                 |

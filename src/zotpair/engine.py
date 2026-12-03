@@ -1,7 +1,9 @@
 """Build the plan of a run from the snapshot and both trees (spec sections 6, 7 and 8).
 
 The planner reads; it never writes. A change on one side only is applied to the other side.
-A change on both sides is a conflict. A conflict with a valid choice becomes actions.
+A change on both sides is a conflict, except where a rule merges both: prefixed tags merge as
+sets, `fill_empty` fills empty fields only, and equal changes agree. A conflict with a valid
+choice becomes actions.
 """
 
 from __future__ import annotations
@@ -169,7 +171,11 @@ class Planner:
         return None
 
     def folder_ref(self, side: Side, key: str) -> Ref:
-        """Return the folder of the other side that matches a folder of this side."""
+        """Return the folder of the other side that matches a folder of this side.
+
+        A folder that this run creates on the other side gives a reference to itself (resolved
+        when it exists); a folder without a counterpart gives the other side's root.
+        """
         dst = other(side)
         if key in self.creating[side]:
             return Ref(side, key)
@@ -286,6 +292,7 @@ class Planner:
     # ---- folders ----
 
     def _plan_folders(self) -> None:
+        """Plan renames, moves, creates and (pending) deletes of the mirrored folders."""
         trees, snap = self.trees, self.snap
         for pair in list(self.plan.folders):
             pf = trees["personal"].folders.get(pair.personal)
@@ -345,6 +352,7 @@ class Planner:
         )
 
     def _plan_new_folders(self, side: Side) -> None:
+        """Match the new folders of a side by name and parent, or plan their copies."""
         tree = self.trees[side]
         dst = other(side)
         dst_tree = self.trees[dst]
@@ -939,7 +947,8 @@ class Planner:
             fill_g = p_ch and not is_empty(pv) and name in g.data and is_empty(gv)
             fill_p = g_ch and not is_empty(gv) and name in p.data and is_empty(pv)
             if policy == "fill_empty" and not text or fresh and not text:
-                # fill_empty, and any policy on a new match: copy only into empty fields.
+                # fill_empty, and any policy on a new match: copy only into empty fields
+                # (never a conflict).
                 if fill_g:
                     self._write_field("group", g, name, pv)
                 elif fill_p:
@@ -1160,6 +1169,10 @@ class Planner:
     # ---- unmatched items ----
 
     def _plan_unmatched_items(self) -> None:
+        """Match the unmatched items by identifier.
+
+        Then plan their copies, the duplicates and the identity conflicts.
+        """
         trees = self.trees
         matched_p = {m.personal for m in self.plan.items}
         matched_g = {k for m in self.plan.items for k in m.group}
@@ -1271,7 +1284,10 @@ class Planner:
         return data
 
     def create(self, side: Side, source: Item, replaces: str | None = None) -> None:
-        """Plan a new copy of an item on `side`, with its shared notes and, to the group, PDFs."""
+        """Plan a new copy of an item on `side`, with its shared notes.
+
+        To the group, it also plans the upload of each PDF, if `attachments.push` asks for it.
+        """
         src = other(side)
         if replaces is not None:
             # The notes of the gone copy are gone too: their pairs would raise false conflicts.

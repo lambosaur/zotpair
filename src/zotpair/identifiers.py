@@ -79,7 +79,7 @@ def norm_isbns(value: str | None) -> frozenset[str]:
 
 
 def arxiv_id(data: dict[str, Any]) -> str | None:
-    """Return the arXiv ID without version, from the URL, `Archive ID` or `Extra`."""
+    """Return the arXiv ID without version, from the URL, `Archive ID`, `Extra` or `number`."""
     for text in (data.get("url"), data.get("archiveID"), data.get("extra"), data.get("number")):
         if not text:
             continue
@@ -99,7 +99,7 @@ def pmid(data: dict[str, Any]) -> str | None:
 
 
 def doi(data: dict[str, Any]) -> str | None:
-    """Return the DOI, from the `DOI` field or a `DOI: ...` line of `Extra`."""
+    """Return the DOI, from the `DOI` field, a `DOI: ...` line of `Extra`, or a doi.org URL."""
     value = norm_doi(data.get("DOI"))
     if value:
         return value

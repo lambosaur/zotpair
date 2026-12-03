@@ -12,14 +12,20 @@ The user-facing rules are in `README.md`.
 - Matches are stored in `state.json`: items
   (one personal key, one or more group keys), folders, and shared child notes.
   Notes have no identifier, so a note match is the only link between a note and its copy.
-- The snapshot holds, for each matched item and side: version, in-tree flag, tree folders,
-  compared fields, prefixed tags, and a hash of each shared note.
+- The snapshot holds, for each matched item and side: version, in-tree flag, trash flag, tree folders,
+  compared fields, prefixed tags, and a hash of each shared note; for each tree folder: name,
+  parent and version. zotpair writes it only at the end of a clean `--execute` run.
+  An object that the run did not write keeps the state read for the plan,
+  so a change made during the run crosses at the next run.
 
 ## Changes and conflicts
 
 - A change is a difference from the snapshot, not from the other side.
   Both sides changed to the same value is not a conflict.
   This also makes a run after a crash safe: writes that Zotero accepted look like equal changes.
+- With `metadata_update: none`, no field is copied, not even into an empty field.
+- A shared note that lost its tag on one side
+  while its copy changed on the other side is a `content` conflict.
 - Prefixed tags merge as sets: additions and removals of both sides apply.
   They never conflict.
 - A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,
@@ -41,11 +47,13 @@ The user-facing rules are in `README.md`.
   A different URL does not stop the comparison: the same paper has many URLs.
 - A personal item with the same identifier as an item
   that already has a match is a personal duplicate: zotpair warns and does not push it.
+  Two new personal items with the same identifier in one run: only the first is pushed.
 - A group item with the same identifier as a matched item joins that match as a group duplicate.
 
 ## Conflicts file and sessions
 
-- Each conflict has a fingerprint: its type and the keys of the objects.
+- Each conflict has a fingerprint: its type and the keys of the objects
+  (for a field conflict, also the field name).
   A choice applies in a later run only if a conflict with the same fingerprint exists.
 - When a choice leads to a new conflict, the new file holds the earlier choices, already set,
   and the new entries.
@@ -66,4 +74,5 @@ The user-facing rules are in `README.md`.
   the most similar note created after the send (similarity at least 0.8).
   The sent content becomes the base of the pair, so later edits follow the normal rules.
 - The applier saves `state.json` after each batch.
-- Log pruning never deletes the log of the open session.
+- Each run, dry runs included, deletes the oldest logs beyond `logs.keep`;
+  it never deletes the log of the open session.

@@ -23,7 +23,7 @@ Zotero's own sync moves the changes to and from zotero.org.
 | Zotero desktop | Version 10 or later, running, with data sync on.                                          |
 | Local API      | Zotero > Settings > Advanced: "Allow other applications on this computer to communicate". |
 | Group          | It exists, and you can edit its items and files. Create it on zotero.org.                 |
-| System         | macOS or Linux. Python 3.11 or later (uv or pipx installs it for you).                    |
+| System         | macOS or Linux, Python 3.11 or later. uv can install Python for you; pipx uses yours.     |
 
 zotpair supports Zotero 10 and later, through version 3 of the local API.
 Its reads were checked on Zotero 10.0.9.
@@ -58,12 +58,12 @@ A clone is for development: see `CONTRIBUTING.md`.
 
 ```sh
 zotpair init panorama                 # choose the personal collection and the group
-zotpair sync panorama                 # dry run: print the plan, write nothing
+zotpair sync panorama                 # dry run: print the plan; nothing written to Zotero
 zotpair sync panorama --execute       # apply the plan
 zotpair status panorama               # open conflicts, last run, matches, key, logs
 ```
 
-The first `sync --execute` asks Zotero for a write key.
+`zotpair init` asks Zotero for a write key (or the first `sync --execute`, if no key is stored).
 Zotero shows a dialog: click **Always Allow**.
 The key permits writes in every library that you can edit,
 so zotpair checks each write against the pair first.
@@ -82,6 +82,7 @@ Test on a test group and a test collection first.
 | Notes                         | Only notes with a tag that starts with `shared:`    | Same                                         |
 | Folders                       | Created, renamed, moved; deleted only when empty    | Same                                         |
 | Item removed from the tree    | Group copy moved to `00_to_remove`                  | Personal copy moved to `00_removed_in_group` |
+| Item brought back to the tree | Group copy brought back too                         | A conflict if your copy is outside the tree  |
 | Annotations, other PDFs later | Never                                               | Never                                        |
 
 PDF push is off by default (`attachments: push: none`).
@@ -93,28 +94,40 @@ Group files count against the zotero.org storage of the group owner.
 
 zotpair never deletes an item.
 It moves removed items to a review folder, where you or the group decide what to do.
+A shared note that loses its `shared:` tag, or goes to the trash, sends its copy to the trash.
 
 Items match by DOI, URL, ISBN, arXiv ID or PMID.
+Two different DOIs, ISBNs, arXiv IDs or PMIDs mean two documents; different URLs do not.
 Two items with the same title, year and first author but no shared identifier are a conflict:
 you decide.
 
 ## Conflicts
 
-When the same object changed on both sides,
-`sync --execute` writes nothing and stops with exit code 2.
+When a run finds a conflict, `sync --execute` writes nothing to either library
+and stops with exit code 2.
 It writes `conflicts_<time>.yaml` in the folder of the pair.
 Set each `choice` in that file, then run `zotpair sync <pair> --execute` again.
+A dry run prints the conflicts and exits with 2, but writes no file.
+
+| Type               | Cause                                                                              | Options             |
+| ------------------ | ---------------------------------------------------------------------------------- | ------------------- |
+| `location`         | The item moved to different folders on each side                                   | `personal`, `group` |
+| `delete_vs_change` | The item was removed on one side and changed on the other                          | `personal`, `group` |
+| `folder`           | A folder changed differently on each side, or a folder to delete is not empty      | `personal`, `group` |
+| `content`          | A shared note, or a field with `metadata_update: overwrite`, changed on both sides | `personal`, `group` |
+| `identity`         | Two items are possibly the same document                                           | `same`, `different` |
 
 ## Files
 
 ```text
 ~/.config/zotpair/            # or $ZOTPAIR_HOME
-  local_key                   # only if no OS keyring is available
+  local_key                   # only without an OS keyring, or with ZOTPAIR_KEY_STORE=file
   pairs/<pair>/
     config.yaml               # yours: written by `zotpair init`, edited by you
     state.json                # zotpair's: matches and snapshot; do not edit
+    state.lock                # only while a run works on the pair
     conflicts_<time>.yaml     # only while a sync is stopped on conflicts
-    logs/<session>.jsonl      # one log per session or clean run
+    logs/<session>.jsonl      # one log per session or run, dry runs included
 ```
 
 `config.yaml` holds the options: whole group library or one group collection, review folder names,
@@ -123,14 +136,14 @@ folder mirroring, tag and note prefixes, metadata policy
 
 ## Exit codes
 
-| Code | Meaning                                                                   |
-| ---- | ------------------------------------------------------------------------- |
-| 0    | Run finished (dry run: plan printed).                                     |
-| 1    | Error: config, write guard, unexpected Zotero response.                   |
-| 2    | Stopped on conflicts. The conflicts file lists the choices to make.       |
-| 3    | Another run holds the lock.                                               |
-| 4    | Zotero not reachable, authorization denied, or another Zotero database.   |
-| 5    | Personal collection or group missing.                                     |
+| Code | Meaning                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| 0    | Run finished (dry run: plan printed, no conflict).                                                       |
+| 1    | Error: config, write guard, unexpected Zotero response, internal error.                                  |
+| 2    | Conflicts: a choice is open, or the plan has conflicts (dry run: no file).                               |
+| 3    | Another run holds the lock.                                                                              |
+| 4    | Zotero not reachable, no key and no terminal, key refused or rejected twice, or another Zotero database. |
+| 5    | Personal collection or group missing.                                                                    |
 
 ## Scheduling
 

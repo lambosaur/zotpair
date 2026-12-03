@@ -35,10 +35,12 @@ HEADER = """\
 #   folder            Folder changed differently on each side, or a folder to delete is not empty.
 #                       personal = apply the personal state on both sides
 #                       group    = apply the group state on both sides
-#   content           Shared note or metadata field changed on both sides.
+#   content           Shared note, or metadata field with metadata_update: overwrite,
+#                     changed on both sides (fill_empty never makes a conflict).
 #                       personal = keep the personal text on both sides
 #                       group    = keep the group text on both sides
-#   identity          Two items are possibly the same document (no shared DOI, URL or ISBN).
+#   identity          Two items are possibly the same document
+#                     (same title, year and first author; no shared identifier).
 #                       same      = match the two items; no new copy is created
 #                       different = keep both items; each one is synced as a separate item
 #
@@ -86,7 +88,8 @@ def read(path: Path, session: Session) -> Choices:
     """Read and validate the conflicts file of the open session.
 
     Raises:
-        ConfigError: YAML syntax error, or a missing or unknown entry (exit code 1).
+        ConfigError: the file cannot be read, a YAML syntax error, no conflicts list,
+            an entry without id, an unknown or missing entry, or a changed type (exit code 1).
     """
     if not path.is_file():
         raise ConfigError(
