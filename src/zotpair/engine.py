@@ -636,8 +636,12 @@ class Planner:
             else KeyPair(chosen.key, entry.source)
         )
         self.plan.notes.append(pair)
-        self.note_bases[(side, chosen.key)] = entry.content_hash
-        self.note_bases[(src, entry.source)] = entry.content_hash
+        exact = note_hash(chosen.html, prefixed(tag_names(chosen.data), prefix)) == entry.content_hash
+        if exact:
+            # The copy holds what was sent: that is the base of both notes.
+            self.note_bases[(side, chosen.key)] = entry.content_hash
+            self.note_bases[(src, entry.source)] = entry.content_hash
+        # A copy found by similarity has no known base: different texts become a conflict.
         self.plan.info.append(f"Recovered copy {chosen.key} of note {entry.source} (lost answer).")
 
     # ---- matched items ----

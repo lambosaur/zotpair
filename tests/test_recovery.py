@@ -200,9 +200,11 @@ def test_copy_edited_after_crash_pairs_by_similarity(env: Env) -> None:
     p, g, note = shared_note_after_lost_answer(env)
     (copy,) = env.zot.children(GROUP, g, "note")
     env.zot.edit(GROUP, copy["key"], note="<p>Key idea one!</p>")
-    first_sync(env)
+    # Paired by similarity: no known base, so different texts are a conflict, not an overwrite.
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: content" in env.conflicts_file().read_text()
     assert len(env.zot.children(GROUP, g, "note")) == 1
-    assert env.zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one!</p>"
+    assert env.zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one</p>"
 
 
 def test_no_similar_copy_creates_again_and_warns(env: Env) -> None:
