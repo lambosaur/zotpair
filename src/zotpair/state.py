@@ -10,7 +10,8 @@ from typing import Any
 from zotpair.errors import ConfigError
 from zotpair.paths import write_private
 
-SCHEMA = 1
+SCHEMA = 2  # 2: pending_creates (recovery journal)
+READABLE_SCHEMAS = (1, 2)
 SIDES = ("personal", "group")
 
 
@@ -70,6 +71,18 @@ class ConflictRecord:
 
 
 @dataclass
+class PendingCreate:
+    """A create that zotpair sent and for which Zotero's answer may be lost."""
+
+    side: str  # side where the copy is created
+    kind: str  # item | note
+    source: str  # key of the source object on the other side
+    parent: str | None  # key of the source parent item, for a note
+    content_hash: str  # hash of the content sent
+    sent_at: str  # UTC time, YYYY-MM-DDTHH:MM:SSZ, comparable with Zotero's dateAdded
+
+
+@dataclass
 class Session:
     """All runs from the first stop on a conflict to the next clean finish."""
 
@@ -92,6 +105,7 @@ class State:
     )
     session: Session | None = None
     last_run: dict[str, Any] | None = None
+    pending_creates: list[PendingCreate] = field(default_factory=list)
 
     def to_json(self) -> str:
         """Return the JSON text of the state."""
@@ -108,6 +122,7 @@ class State:
                 "snapshot": data["snapshot"],
                 "session": data["session"],
                 "last_run": data["last_run"],
+                "pending_creates": data["pending_creates"],
             },
             indent=1,
             ensure_ascii=False,
@@ -135,8 +150,8 @@ class State:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> State:
         """Build the state from the content of `state.json`."""
-        if data.get("schema") != SCHEMA:
-            raise ValueError(f"schema {data.get('schema')!r}, expected {SCHEMA}")
+        if data.get("schema") not in READABLE_SCHEMAS:
+            raise ValueError(f"schema {data.get('schema')!r}, expected one of {READABLE_SCHEMAS}")
         matches = data["matches"]
         snapshot = {
             side: SideSnap(
@@ -164,4 +179,5 @@ class State:
             snapshot=snapshot,
             session=session,
             last_run=data.get("last_run"),
+            pending_creates=[PendingCreate(**p) for p in data.get("pending_creates", [])],
         )

@@ -10,6 +10,7 @@ import itertools
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -128,7 +129,8 @@ class FakeZotero:
         if item_type in {"note", "attachment"} and "parentItem" in data:
             full.pop("collections")
         full.update(data)
-        full.setdefault("dateAdded", "2026-12-01T10:00:00Z")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        full.setdefault("dateAdded", now)
         full["dateModified"] = "2026-12-01T10:00:00Z"
         return full
 

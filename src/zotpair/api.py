@@ -22,6 +22,7 @@ from zotpair.errors import (
     KeyRejected,
     MissingError,
     PreconditionFailed,
+    WriteOutcomeUnknown,
     ZoteroUnavailable,
 )
 
@@ -81,7 +82,19 @@ class LocalApi:
         headers = {"Zotero-API-Version": "3", **kwargs.pop("headers", {})}
         try:
             response = self.client.request(method, path, headers=headers, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise ZoteroUnavailable(
+                f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
+                "Start the Zotero app, and check Settings > Advanced > "
+                '"Allow other applications on this computer to communicate with Zotero".'
+            ) from exc
         except httpx.TransportError as exc:
+            if method != "GET":
+                raise WriteOutcomeUnknown(
+                    f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
+                    "Zotero may have applied it. Run the sync again: "
+                    "zotpair finds the copies it created."
+                ) from exc
             raise ZoteroUnavailable(
                 f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
                 "Start the Zotero app, and check Settings > Advanced > "

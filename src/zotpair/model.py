@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -82,6 +83,15 @@ def merge_tags(target: dict[str, Any], wanted: list[str], prefix: str) -> list[d
 def note_hash(note_html: str, tags: list[str]) -> str:
     """Return a hash of the content of a shared note: its text and its prefixed tags."""
     payload = note_html + "\x00" + "\x00".join(sorted(tags))
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def item_content_hash(data: dict[str, Any]) -> str:
+    """Return a hash of the non-empty metadata of an item: equal for an item and its new copy."""
+    fields = {k: v for k, v in metadata(data).items() if not is_empty(v)}
+    if data.get("itemType") == "note":
+        fields["note"] = data.get("note") or ""
+    payload = json.dumps(fields, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 

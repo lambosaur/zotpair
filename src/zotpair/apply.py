@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -15,7 +16,16 @@ from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
 from zotpair.errors import ApiError, PreconditionFailed
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
-from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
+from zotpair.model import (
+    GROUP_ROOT,
+    SIDES,
+    Side,
+    Tree,
+    item_content_hash,
+    note_hash,
+    other,
+    tag_names,
+)
 from zotpair.pdf import strip_annotations
 from zotpair.plan import (
     Action,
@@ -32,7 +42,7 @@ from zotpair.plan import (
     UpdateNote,
     UploadPdf,
 )
-from zotpair.state import ItemMatch, KeyPair, State
+from zotpair.state import ItemMatch, KeyPair, PendingCreate, State
 
 A = TypeVar("A", bound=Action)
 T = TypeVar("T")
@@ -114,6 +124,20 @@ class Applier:
         self.written += len(result.successful)
         return result
 
+    def _journal(
+        self, side: Side, kind: str, sent: list[tuple[str, str | None, str]]
+    ) -> list[PendingCreate]:
+        """Record the creates of a batch in state.json before sending it (source, parent, hash)."""
+        sent_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        entries = [PendingCreate(side, kind, src, parent, h, sent_at) for src, parent, h in sent]
+        self.state.pending_creates.extend(entries)
+        self.save()
+        return entries
+
+    def _answered(self, entries: list[PendingCreate]) -> None:
+        """Drop the journal entries of a batch that Zotero answered."""
+        self.state.pending_creates = [e for e in self.state.pending_creates if e not in entries]
+
     def _raise_failed(
         self, side: Side, kind: str, objects: list[dict[str, Any]], result: WriteResult
     ) -> None:
@@ -146,6 +170,7 @@ class Applier:
         self.state.items = self.plan.items
         self.state.folders = self.plan.folders
         self.state.notes = self.plan.notes
+        self.state.pending_creates = []  # the planner recovered or re-planned every entry
         self.save()
         actions = self.plan.ordered()
 
@@ -245,7 +270,16 @@ class Applier:
                     collections = self._collections(side, action.folders, [])
                     self.guard.membership(side, [], collections, f'create item "{action.title}"')
                     objects.append({**action.data, "collections": collections})
+                entries = self._journal(
+                    side,
+                    "item",
+                    [
+                        (a.source.key if a.source else "", None, item_content_hash(a.data))
+                        for a in chunk
+                    ],
+                )
                 result = self._post(side, "items", objects, create=True)
+                self._answered(entries)
                 for index, action in enumerate(chunk):
                     if index not in result.successful:
                         continue
@@ -295,7 +329,20 @@ class Applier:
                     parent = self.item_key(action.parent, side)
                     self.guard.item(side, parent, f'create note "{action.title}"')
                     objects.append({**action.data, "parentItem": parent})
+                entries = self._journal(
+                    side,
+                    "note",
+                    [
+                        (
+                            a.source.key if a.source else "",
+                            a.parent.key if a.parent else None,
+                            note_hash(str(a.data.get("note") or ""), tag_names(a.data)),
+                        )
+                        for a in chunk
+                    ],
+                )
                 result = self._post(side, "items", objects, create=True)
+                self._answered(entries)
                 for index, action in enumerate(chunk):
                     if index not in result.successful:
                         continue

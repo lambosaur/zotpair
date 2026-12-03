@@ -141,3 +141,93 @@ def test_zotero_quits_between_batches(env: Env) -> None:
     env.zot.fail_at = None
     first_sync(env)
     assert len(env.zot.top_items(GROUP)) == 60
+
+
+def lose_next_write(env: Env) -> None:
+    env.zot.write_count = 0
+    env.zot.lose_response_at = 1
+
+
+def test_lost_answer_message_and_exit_4(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 1)
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    assert "lost the answer to a write" in env.output[-1]
+
+
+def shared_note_after_lost_answer(
+    env: Env, text: str = "<p>Key idea one</p>"
+) -> tuple[str, str, str]:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    note = zot.add_note(PERSONAL, p, text, ["shared:x"])
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    return p, env.group_item(p), note
+
+
+def test_lost_note_batch_no_duplicate(env: Env) -> None:
+    p, g, _ = shared_note_after_lost_answer(env)
+    first_sync(env)
+    assert len(env.zot.children(GROUP, g, "note")) == 1
+    assert len(env.state().notes) == 1
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_lost_title_only_items_no_duplicate(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 60)
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    env.zot.lose_response_at = None
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_source_note_edited_after_crash_pairs_and_updates(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    env.zot.edit(PERSONAL, note, note="<p>Key idea one, edited</p>")
+    first_sync(env)
+    assert [n["note"] for n in env.zot.children(GROUP, g, "note")] == ["<p>Key idea one, edited</p>"]
+
+
+def test_copy_edited_after_crash_pairs_by_similarity(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    (copy,) = env.zot.children(GROUP, g, "note")
+    env.zot.edit(GROUP, copy["key"], note="<p>Key idea one!</p>")
+    first_sync(env)
+    assert len(env.zot.children(GROUP, g, "note")) == 1
+    assert env.zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one!</p>"
+
+
+def test_no_similar_copy_creates_again_and_warns(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    (copy,) = env.zot.children(GROUP, g, "note")
+    env.zot.edit(GROUP, copy["key"], note="<p>Something completely different</p>")
+    first_sync(env)
+    assert len(env.zot.children(GROUP, g, "note")) == 2
+    assert any(note in line and "creates it again" in line for line in env.output)
+
+
+def test_journal_entries_removed_after_success(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 3)
+    first_sync(env)
+    assert env.state().pending_creates == []
+
+
+def test_state_schema_1_loads(tmp_path: object) -> None:
+    import json
+    from pathlib import Path
+
+    path = Path(str(tmp_path)) / "state.json"
+    data = json.loads(State().to_json())
+    data["schema"] = 1
+    data.pop("pending_creates", None)
+    path.write_text(json.dumps(data))
+    assert State.load(path).pending_creates == []

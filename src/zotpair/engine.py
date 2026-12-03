@@ -7,6 +7,7 @@ A change on both sides is a conflict. A conflict with a valid choice becomes act
 from __future__ import annotations
 
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
 from zotpair.config import Config
@@ -22,6 +23,7 @@ from zotpair.model import (
     Side,
     Tree,
     is_empty,
+    item_content_hash,
     merge_tags,
     metadata,
     note_hash,
@@ -47,7 +49,7 @@ from zotpair.plan import (
     UpdateNote,
     UploadPdf,
 )
-from zotpair.state import FolderSnap, ItemMatch, ItemSnap, KeyPair, SideSnap, State
+from zotpair.state import FolderSnap, ItemMatch, ItemSnap, KeyPair, PendingCreate, SideSnap, State
 from zotpair.yamlio import FlowMap
 
 # Fields that a new copy never takes from its source.
@@ -64,6 +66,7 @@ _NOT_COPIED = {
     "inPublications",  # My Publications exists only in a personal library
 }
 _MAX_MERGE_CHAIN = 20
+_SIMILAR = 0.8  # minimum text similarity to take an edited note as the lost copy
 
 
 def _citation_key_lines(extra: str) -> list[str]:
@@ -105,11 +108,16 @@ class Planner:
         self.pending: list[_Pending] = []
         self.updates: dict[tuple[Side, str], UpdateItem] = {}
         self.reviewed: dict[Side, set[str]] = {"personal": set(), "group": set()}
+        self.journal = list(state.pending_creates)
+        # Bases of pairs recovered from the journal: the content that zotpair sent.
+        self.item_bases: dict[tuple[Side, str], ItemSnap] = {}
+        self.note_bases: dict[tuple[Side, str], str] = {}
 
     # ---- entry point ----
 
     def run(self) -> Plan:
         """Return the plan."""
+        self._recover_pending()
         if self.mirror:
             self._plan_folders()
         self._plan_matched_items()
@@ -492,6 +500,112 @@ class Planner:
                     )
                 )
 
+    # ---- recovery after a lost answer ----
+
+    def _recover_pending(self) -> None:
+        """Pair the copies that a run created before it lost Zotero's answer (the journal)."""
+        for entry in self.journal:
+            side: Side = "personal" if entry.side == "personal" else "group"
+            if entry.kind == "item":
+                self._recover_item(entry, side)
+            else:
+                self._recover_note(entry, side)
+
+    def _match_with(self, side: Side, key: str) -> ItemMatch | None:
+        for match in self.plan.items:
+            if (side == "personal" and match.personal == key) or (
+                side == "group" and key in match.group
+            ):
+                return match
+        return None
+
+    def _recover_item(self, entry: PendingCreate, side: Side) -> None:
+        src = other(side)
+        source = self.trees[src].items.get(entry.source)
+        if source is None or self._match_with(src, entry.source) is not None:
+            return
+        copies = sorted(
+            key
+            for key, item in self.trees[side].items.items()
+            if self._match_with(side, key) is None
+            and self.in_tree(item)
+            and item_content_hash(item.data) == entry.content_hash
+        )
+        if not copies:
+            self.plan.warnings.append(
+                f"The copy of item {entry.source} was not found after a lost answer; "
+                "zotpair plans it again."
+            )
+            return
+        copy = self.trees[side].items[copies[0]]
+        self.plan.items.append(
+            ItemMatch(entry.source, [copy.key])
+            if side == "group"
+            else ItemMatch(copy.key, [entry.source])
+        )
+        for item, base_side in ((copy, side), (source, src)):
+            self.item_bases[(base_side, item.key)] = ItemSnap(
+                version=item.version,
+                in_tree=True,
+                trashed=False,
+                folders=sorted(item.folders),
+                fields=self.fields_of(copy),
+                tags=prefixed(tag_names(copy.data), self._tag_prefix(copy)),
+                notes={},
+            )
+        self.plan.info.append(f"Recovered copy {copy.key} of item {entry.source} (lost answer).")
+
+    def _recover_note(self, entry: PendingCreate, side: Side) -> None:
+        src = other(side)
+        if entry.parent is None or self._note_pair(src, entry.source) is not None:
+            return
+        match = self._match_with(src, entry.parent)
+        if match is None:
+            return
+        target = self.trees[side].items.get(match.group[0] if side == "group" else match.personal)
+        source_parent = self.trees[src].items.get(entry.parent)
+        source = source_parent.notes.get(entry.source) if source_parent else None
+        if target is None or source is None:
+            return
+        paired = {getattr(pair, side) for pair in self.plan.notes}
+        free = [
+            n for k, n in sorted(target.notes.items()) if k not in paired and self._shared_note(n)
+        ]
+        prefix = self.cfg.note_tag_prefix
+        chosen = next(
+            (
+                n
+                for n in free
+                if note_hash(n.html, prefixed(tag_names(n.data), prefix)) == entry.content_hash
+            ),
+            None,
+        )
+        if chosen is None:
+            text = plain(source.html, 10**9)
+            scored = [
+                (SequenceMatcher(None, text, plain(n.html, 10**9)).ratio(), n.key, n)
+                for n in free
+                if str(n.data.get("dateAdded") or "") >= entry.sent_at
+            ]
+            best = max(scored, default=None, key=lambda t: (t[0], t[1]))
+            if best is not None and best[0] >= _SIMILAR:
+                chosen = best[2]
+        if chosen is None:
+            self.plan.warnings.append(
+                f"The copy of note {entry.source} was not found after a lost answer; "
+                "zotpair creates it again."
+            )
+            return
+        pair = (
+            KeyPair(entry.source, chosen.key)
+            if side == "group"
+            else KeyPair(chosen.key, entry.source)
+        )
+        self.plan.notes.append(pair)
+        self.note_bases[(side, chosen.key)] = entry.content_hash
+        self.note_bases[(src, entry.source)] = entry.content_hash
+        self.plan.info.append(f"Recovered copy {chosen.key} of note {entry.source} (lost answer).")
+
     # ---- matched items ----
 
     def _resolve_merge(self, side: Side, key: str) -> str | None:
@@ -575,8 +689,11 @@ class Planner:
         trees = self.trees
         p = trees["personal"].items.get(match.personal)
         g = trees["group"].items.get(match.group[0]) if match.group else None
-        sp = self.snap["personal"].items.get(match.personal)
-        sg = self.snap["group"].items.get(match.group[0]) if match.group else None
+        sp = self.snap["personal"].items.get(match.personal) or self.item_bases.get(
+            ("personal", match.personal)
+        )
+        gkey = match.group[0] if match.group else ""
+        sg = self.snap["group"].items.get(gkey) or self.item_bases.get(("group", gkey))
         p_in, g_in = self.in_tree(p), self.in_tree(g)
         if sp is None or sg is None:
             if p_in and g_in:
@@ -842,7 +959,7 @@ class Planner:
         }
         items: dict[Side, Item] = {"personal": p, "group": g}
         hashes = {"personal": self._note_hashes(p), "group": self._note_hashes(g)}
-        bases = {"personal": bp or {}, "group": bg or {}}
+        bases: dict[Side, dict[str, str]] = {"personal": bp or {}, "group": bg or {}}
         known = set(bases["personal"]) | set(p.notes)
         handled: set[str] = set()  # notes of a pair: never created again as new notes
         for pair in [pr for pr in self.plan.notes if pr.personal in known]:
@@ -856,8 +973,10 @@ class Planner:
                 ph, gh = hashes["personal"][p_note.key], hashes["group"][g_note.key]
                 if ph == gh:
                     continue
-                p_ch = bp is None or ph != bases["personal"].get(p_note.key)
-                g_ch = bg is None or gh != bases["group"].get(g_note.key)
+                p_base = self._note_base("personal", p_note.key, bases)
+                g_base = self._note_base("group", g_note.key, bases)
+                p_ch = p_base is None or ph != p_base
+                g_ch = g_base is None or gh != g_base
                 if p_ch and not g_ch:
                     self._update_note("group", g_note, p_note)
                 elif g_ch and not p_ch:
@@ -870,8 +989,8 @@ class Planner:
             assert live is not None  # noqa: S101 - one of the two exists
             gone_side = other(live_side)
             gone_key = getattr(pair, gone_side)
-            gone_base = bases[gone_side].get(gone_key)
-            live_changed = hashes[live_side][live.key] != bases[live_side].get(live.key)
+            gone_base = self._note_base(gone_side, gone_key, bases)
+            live_changed = hashes[live_side][live.key] != self._note_base(live_side, live.key, bases)
             if gone_base is None or live_changed:
                 self._note_conflict(pair, p_note, g_note)
             else:
@@ -889,6 +1008,10 @@ class Planner:
             for key, note in notes[side].items():
                 if key not in handled and self._note_pair(side, key) is None:
                     self._create_note(other(side), note, items[side])
+
+    def _note_base(self, side: Side, key: str, bases: dict[Side, dict[str, str]]) -> str | None:
+        """Return the note hash at the last run, or the hash sent before a lost answer."""
+        return bases[side].get(key) or self.note_bases.get((side, key))
 
     def _update_note(self, side: Side, target: Note, source: Note) -> None:
         wanted = prefixed(tag_names(source.data), self.cfg.note_tag_prefix)

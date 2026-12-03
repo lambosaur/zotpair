@@ -55,6 +55,10 @@ class ZoteroUnavailable(ZotpairError):
     exit_code = Exit.ZOTERO
 
 
+class WriteOutcomeUnknown(ZoteroUnavailable):
+    """The answer to a write was lost: Zotero may have applied it."""
+
+
 class AuthorizationError(ZotpairError):
     """The user denied the authorization, or zotpair cannot ask for it."""
 
