@@ -148,6 +148,10 @@ class LocalApi:
         result: list[dict[str, Any]] = self.get_json("users/0/groups")
         return result
 
+    def item_types(self) -> set[str]:
+        """Return the item types that this Zotero knows."""
+        return {str(t["itemType"]) for t in self.get_json("itemTypes")}
+
     def collections(self, lib: Library) -> list[dict[str, Any]]:
         """Return all collections of a library."""
         result: list[dict[str, Any]] = self.get_json(f"{lib.prefix}/collections")

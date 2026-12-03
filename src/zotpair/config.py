@@ -19,7 +19,8 @@ FOLDER_MODES = ("mirror", "ignore")
 METADATA_UPDATES = ("none", "fill_empty", "overwrite")
 ATTACHMENT_PUSHES = ("none", "stripped_pdf_on_create")
 
-# The keys of the file. A nested dict is a section. A tuple is the list of allowed values.
+# The keys of the file. A nested dict is a section. A tuple of strings lists the allowed values;
+# a type, or a tuple of types, gives the allowed types.
 _SCHEMA: dict[str, Any] = {
     "personal": {"collection": (str, int)},
     "group": {"id": int, "collection": (str, int, type(None))},
@@ -102,6 +103,25 @@ def parse(data: object, path: Path) -> Config:
             raise ConfigError(f'Key "item_types" in {path} must be "all" or a list of item types.')
         types = tuple(item_types)
     review = data.get("review_folders", {})
+    names = {
+        side: review.get(side, Config.review_personal if side == "personal" else Config.review_group)
+        for side in ("personal", "group")
+    }
+    for side, name in names.items():
+        if not name.strip() or "/" in name:
+            raise ConfigError(
+                f'Key "review_folders.{side}" in {path} must be a folder name, without "/".'
+            )
+    if names["personal"] == names["group"]:
+        raise ConfigError(f'Keys "review_folders.personal" and ".group" in {path} must differ.')
+    for key, value in (
+        ("tags.prefix", data.get("tags", {}).get("prefix", Config.tag_prefix)),
+        ("notes.tag_prefix", data.get("notes", {}).get("tag_prefix", Config.note_tag_prefix)),
+    ):
+        if not value.strip():
+            raise ConfigError(
+                f'Key "{key}" in {path} is empty: every tag or note would cross. Set a prefix.'
+            )
     keep = data.get("logs", {}).get("keep", 30)
     if keep < 1:
         raise ConfigError(f'Key "logs.keep" in {path} must be 1 or more.')

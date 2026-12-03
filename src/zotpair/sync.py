@@ -248,7 +248,21 @@ def _run(
                 f"zotpair sync {pair.name} --execute"
             )
         choices = parsed.by_fingerprint
+    if pair.cfg.item_types:
+        unknown = sorted(set(pair.cfg.item_types) - api.item_types())
+        if unknown:
+            raise ConfigError(
+                f"Unknown item types in item_types of {pair.config_path}: {', '.join(unknown)}. "
+                "Use the names of Zotero item types, such as journalArticle."
+            )
     trees = read_trees(api, pair, state)
+    for side in SIDES:
+        review = trees[side].review
+        if review is not None and any(getattr(p, side) == review for p in state.folders):
+            raise ConfigError(
+                f'The review folder "{pair.cfg.review_folder(side)}" (review_folders.{side} in '
+                f"{pair.config_path}) is a synced folder of the tree. Choose another name."
+            )
     plan = Planner(pair.cfg, state, trees["personal"], trees["group"], choices).run()
     used = {c.fingerprint for c, _ in plan.applied}
     for fingerprint, choice in choices.items():

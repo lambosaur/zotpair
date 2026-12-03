@@ -160,3 +160,29 @@ def test_state_round_trip(tmp_path: Path) -> None:
     path.write_text('{"schema": 99}')
     with pytest.raises(ConfigError, match="not valid"):
         State.load(path)
+
+
+BASE = "personal: {collection: A}\ngroup: {id: 1}\n"
+
+
+@pytest.mark.parametrize("line", ['tags: {prefix: ""}', 'notes: {tag_prefix: ""}'])
+def test_empty_prefix_refused(tmp_path: Path, line: str) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(BASE + line + "\n")
+    with pytest.raises(ConfigError, match="prefix"):
+        config.load(path)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'review_folders: {personal: ""}',
+        'review_folders: {group: "a/b"}',
+        'review_folders: {personal: "same", group: "same"}',
+    ],
+)
+def test_bad_review_names_refused(tmp_path: Path, line: str) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(BASE + line + "\n")
+    with pytest.raises(ConfigError, match="review_folders"):
+        config.load(path)

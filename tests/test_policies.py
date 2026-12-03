@@ -219,3 +219,16 @@ def test_forced_delete_never_writes_personal_attachments(env: Env) -> None:
     first_sync(env)
     planned = " ".join(env.output)
     assert loose not in planned and private not in planned
+
+
+def test_unknown_item_type_refused(env: Env) -> None:
+    env.configure("item_types: all", "item_types: [journalArticle, notAType]")
+    assert env.sync(execute=False) == Exit.ERROR
+    assert "notAType" in env.output[-1]
+
+
+def test_review_name_equal_to_tree_folder_refused(env: Env) -> None:
+    first_sync(env)
+    env.configure('personal: "00_removed_in_group"', 'personal: "models"')
+    assert env.sync(execute=False) == Exit.ERROR
+    assert "models" in env.output[-1] and "review_folders.personal" in env.output[-1]
