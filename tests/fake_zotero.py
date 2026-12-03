@@ -77,6 +77,11 @@ class FakeZotero:
         self.lose_response_at: int | None = None  # apply this write, then drop the connection
         self.fail_at: int | None = None  # drop the connection before this write
         self.before_write: Callable[[FakeZotero, int], None] | None = None
+        # Fails one object of a write: (prefix, index, object) -> error code, or None.
+        self.reject: Callable[[str, int, dict[str, Any]], int | None] | None = None
+        self.relative_upload_url = False  # upload phase 1 answers with a path, not a URL
+        self.local_api_enabled = True  # False: GET /api/ answers 403
+        self.upload_status = 201  # status of the upload of the file bytes
         self._ids = (f"{n:08d}" for n in itertools.count(1))
 
     # ---- set-up helpers ----
@@ -249,6 +254,11 @@ class FakeZotero:
         return self._write(request, path)
 
     def _get(self, path: str, query: dict[str, str]) -> httpx.Response:
+        if path == "" and not self.local_api_enabled:
+            return httpx.Response(403, text="Local API is not enabled")
+        if path == "itemTypes":
+            names = [*TYPE_FIELDS, "note", "attachment"]
+            return self._json([{"itemType": t, "localized": t} for t in names])
         if path == "":
             return httpx.Response(
                 200,
@@ -293,6 +303,9 @@ class FakeZotero:
                 wanted = set(query["itemKey"].split(","))
                 items = [d for d in items if d["key"] in wanted]
             return self._json([self._obj(lib, d) for d in items if visible(d)])
+        if len(rest) == 3 and rest[0] == "items" and rest[2] == "children":
+            kids = [d for d in lib.items.values() if d.get("parentItem") == rest[1]]
+            return self._json([self._obj(lib, d) for d in kids if visible(d)])
         if len(rest) == 5 and rest[0] == "items" and rest[2:] == ["file", "view", "url"]:
             file = self.files.get((prefix, rest[1]))
             if file is None:
@@ -316,8 +329,9 @@ class FakeZotero:
                 self.api_keys.add(str(body["key"]))
             return self._json(body, status)
         if path.startswith("local/uploads/"):
-            self.upload_data[path.rsplit("/", 1)[-1]] = request.content
-            return httpx.Response(201)
+            if self.upload_status < 300:
+                self.upload_data[path.rsplit("/", 1)[-1]] = request.content
+            return httpx.Response(self.upload_status)
         denied = self._check_auth(request)
         if denied is not None:
             return denied
@@ -354,6 +368,10 @@ class FakeZotero:
         changes: list[tuple[int, str, dict[str, Any]]] = []
         for index, obj in enumerate(objects):
             key = obj.get("key")
+            code = self.reject(lib.prefix, index, obj) if self.reject else None
+            if code is not None:
+                failed[str(index)] = {"key": key, "code": code, "message": "Rejected by the test"}
+                continue
             if key is not None and key in store:
                 current = store[key]
                 if "version" in obj and obj["version"] != current["version"]:
@@ -373,8 +391,9 @@ class FakeZotero:
                     failed[str(index)] = {"code": 400, "message": f"Parent {parent} not found"}
                 if str(index) not in failed:
                     changes.append((index, self.new_key(), obj))
-        if failed:
+        if not changes:
             return self._json({"successful": {}, "success": {}, "unchanged": {}, "failed": failed})
+        # Web API semantics: the valid objects are written, the others come back in "failed".
         version = self._bump(lib)
         successful: dict[str, Any] = {}
         for index, key, obj in changes:
@@ -394,7 +413,7 @@ class FakeZotero:
                 "successful": successful,
                 "success": {i: v["key"] for i, v in successful.items()},
                 "unchanged": {},
-                "failed": {},
+                "failed": failed,
             },
             headers={"Last-Modified-Version": str(version)},
         )
@@ -435,7 +454,8 @@ class FakeZotero:
         self.uploads[upload_key] = (lib.prefix, key, form["md5"])
         return self._json(
             {
-                "url": f"http://localhost:23119/api/local/uploads/{upload_key}",
+                "url": ("" if self.relative_upload_url else "http://localhost:23119")
+                + f"/api/local/uploads/{upload_key}",
                 "contentType": "application/pdf",
                 "prefix": "",
                 "suffix": "",
