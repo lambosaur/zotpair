@@ -40,6 +40,7 @@ def versions(zot: FakeZotero) -> tuple[int, int]:
 
 # 1
 def test_first_run_pushes_items_folders_pdfs(env: Env, tmp_path: Path) -> None:
+    env.configure("push: none", "push: stripped_pdf_on_create")
     zot = env.zot
     pdf = make_pdf(tmp_path / "a.pdf", ("/Link", "/Highlight", "/Text"))
     a = zot.add_item(

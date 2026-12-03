@@ -64,6 +64,13 @@ class Env:
     def pair_dir(self) -> Path:
         return self.home / "pairs" / PAIR
 
+    def configure(self, old: str, new: str) -> None:
+        """Change one line of the config of the pair."""
+        path = self.pair_dir / "config.yaml"
+        text = path.read_text()
+        assert old in text
+        path.write_text(text.replace(old, new))
+
     def state(self) -> State:
         return State.load(self.pair_dir / "state.json")
 

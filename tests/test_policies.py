@@ -4,16 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.conftest import GROUP, PAIR, PERSONAL, Env
+from tests.conftest import GROUP, PAIR, PERSONAL, Env, make_pdf
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
-
-
-def set_config(env: Env, old: str, new: str) -> None:
-    path = env.pair_dir / "config.yaml"
-    text = path.read_text()
-    assert old in text
-    path.write_text(text.replace(old, new))
 
 
 def test_folder_rename_move_create_delete(env: Env) -> None:
@@ -105,7 +98,7 @@ def test_group_item_back_while_personal_outside_is_a_conflict(env: Env) -> None:
 
 
 def test_overwrite_policy(env: Env) -> None:
-    set_config(env, "metadata_update: fill_empty", "metadata_update: overwrite")
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", volume="1"))
     first_sync(env)
@@ -124,7 +117,7 @@ def test_overwrite_policy(env: Env) -> None:
 
 
 def test_metadata_none(env: Env) -> None:
-    set_config(env, "metadata_update: fill_empty", "metadata_update: none")
+    env.configure("metadata_update: fill_empty", "metadata_update: none")
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
     first_sync(env)
@@ -134,7 +127,7 @@ def test_metadata_none(env: Env) -> None:
 
 
 def test_folders_ignore(env: Env) -> None:
-    set_config(env, "folders: mirror", "folders: ignore")
+    env.configure("folders: mirror", "folders: ignore")
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.folders["models"]], **article("Alpha", DOI="10.1/a"))
     first_sync(env)
@@ -146,8 +139,8 @@ def test_group_collection_and_item_types(env: Env) -> None:
     zot = env.zot
     shared = zot.add_collection(GROUP, "SHARED")
     zot.add_collection(GROUP, "elsewhere")
-    set_config(env, "collection: null", f"collection: {shared}")
-    set_config(env, "item_types: all", "item_types: [journalArticle]")
+    env.configure("collection: null", f"collection: {shared}")
+    env.configure("item_types: all", "item_types: [journalArticle]")
     a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
     zot.add_item(PERSONAL, [env.root], itemType="book", title="A book", ISBN="0306406152")
     first_sync(env)
@@ -157,6 +150,15 @@ def test_group_collection_and_item_types(env: Env) -> None:
     first_sync(env)
     review = zot.collection_by_name(GROUP, "00_to_remove")
     assert zot.lib(GROUP).collections[review]["parentCollection"] == shared
+
+
+def test_no_pdf_push_by_default(env: Env, tmp_path: Path) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    zot.add_pdf(PERSONAL, p, make_pdf(tmp_path / "a.pdf"))
+    first_sync(env)
+    assert zot.uploaded == {}
+    assert zot.children(GROUP, env.group_item(p), "attachment") == []
 
 
 def test_standalone_note(env: Env) -> None:

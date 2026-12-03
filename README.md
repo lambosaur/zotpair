@@ -8,7 +8,7 @@ You run it on your own machine.
 The other members of the group need no set-up and no special Zotero version.
 
 zotpair shares citations, the folder structure, tags with the `shared:` prefix,
-notes with a `shared:` tag, and a copy of each PDF without annotations when an item is first pushed.
+notes with a `shared:` tag, and, if you turn it on, a copy of each PDF without annotations.
 Your PDFs, annotations, other tags and other notes stay in your personal library.
 
 zotpair talks only to the Zotero app on your computer, through its local API
@@ -73,7 +73,7 @@ Test on a test group and a test collection first.
 
 | Object                        | Personal → group                                    | Group → personal                             |
 | ----------------------------- | --------------------------------------------------- | -------------------------------------------- |
-| New item in the tree          | Created in the matching folder, with stripped PDFs  | Created in the matching folder, no PDF       |
+| New item in the tree          | Created in the matching folder; PDFs if turned on   | Created in the matching folder, no PDF       |
 | Metadata fields (default)     | Copied into fields that are empty on the other side | Same                                         |
 | Citation key                  | Never                                               | Never                                        |
 | Tags                          | Only tags that start with `shared:`                 | Same                                         |
@@ -81,6 +81,12 @@ Test on a test group and a test collection first.
 | Folders                       | Created, renamed, moved; deleted only when empty    | Same                                         |
 | Item removed from the tree    | Group copy moved to `00_to_remove`                  | Personal copy moved to `00_removed_in_group` |
 | Annotations, other PDFs later | Never                                               | Never                                        |
+
+PDF push is off by default (`attachments: push: none`).
+With `push: stripped_pdf_on_create`,
+zotpair uploads a copy of each PDF without annotations when it creates the group copy of an item.
+Items synced before you turn it on get no PDF.
+Group files count against the zotero.org storage of the group owner.
 
 zotpair never deletes an item.
 It moves removed items to a review folder, where you or the group decide what to do.

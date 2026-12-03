@@ -48,7 +48,7 @@ class Config:
     tag_prefix: str = "shared:"
     note_tag_prefix: str = "shared:"
     metadata_update: MetadataUpdate = "fill_empty"
-    attachments_push: AttachmentPush = "stripped_pdf_on_create"
+    attachments_push: AttachmentPush = "none"
     item_types: tuple[str, ...] | None = None  # None: all item types
     logs_keep: int = 30
 
@@ -152,7 +152,7 @@ notes:
   tag_prefix: "shared:"   # only notes with a tag with this prefix cross
 metadata_update: fill_empty   # none | fill_empty | overwrite
 attachments:
-  push: stripped_pdf_on_create   # none | stripped_pdf_on_create
+  push: none   # none | stripped_pdf_on_create (only for items created after you turn it on)
 item_types: all   # all | list of Zotero item types
 logs:
   keep: 30
