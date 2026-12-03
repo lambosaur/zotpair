@@ -68,7 +68,8 @@ class LocalApi:
     """Read and write through the local API of the running Zotero app."""
 
     def __init__(self, client: httpx.Client | None = None) -> None:
-        self.client = client or httpx.Client(base_url=BASE_URL, timeout=60.0)
+        # trust_env=False: no proxy from the environment, so the key never leaves localhost.
+        self.client = client or httpx.Client(base_url=BASE_URL, timeout=60.0, trust_env=False)
         self.server_id: str | None = None
         self.key: str | None = None
         self.versions: dict[str, str] = {}  # Zotero app and schema versions, for the logs

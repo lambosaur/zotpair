@@ -55,3 +55,9 @@ def test_missing_group_exits_5(env: Env) -> None:
     env.configure("id: 111", "id: 999")
     assert env.sync(execute=False) == Exit.MISSING
     assert "group.id" in env.output[-1]
+
+
+def test_client_ignores_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:9")
+    assert LocalApi().client.trust_env is False
