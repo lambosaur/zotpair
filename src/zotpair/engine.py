@@ -626,21 +626,23 @@ class Planner:
 
     def _plan_matched_items(self) -> None:
         for match in list(self.plan.items):
-            if self._follow_merges(match):
-                continue
-            self._plan_match(match)
+            self._plan_match(match, self._follow_merges(match))
 
-    def _follow_merges(self, match: ItemMatch) -> bool:
-        """Replace merged keys and drop removed group duplicates. Return True after a merge."""
+    def _follow_merges(self, match: ItemMatch) -> dict[str, str]:
+        """Replace merged keys and drop removed group duplicates.
+
+        Returns:
+            For each kept key that replaced a matched key in this run: the replaced key.
+        """
         trees = self.trees
-        merged = False
+        replaced: dict[str, str] = {}
         p = trees["personal"].items.get(match.personal)
         if p is None or p.trashed:
             kept = self._resolve_merge("personal", match.personal)
             if kept is not None:
                 self.plan.info.append(f"Personal item {match.personal} merged into {kept}.")
+                replaced[kept] = match.personal
                 match.personal = kept
-                merged = True
         keys: list[str] = []
         for gkey in match.group:
             g = trees["group"].items.get(gkey)
@@ -648,8 +650,8 @@ class Planner:
                 kept = self._resolve_merge("group", gkey)
                 if kept is not None:
                     self.plan.info.append(f"Group item {gkey} merged into {kept}.")
+                    replaced[kept] = gkey
                     gkey = kept
-                    merged = True
             if gkey not in keys:
                 keys.append(gkey)
         live = [k for k in keys if self.in_tree(trees["group"].items.get(k))]
@@ -663,7 +665,19 @@ class Planner:
                 "merge them in Zotero."
             )
         match.group = keys
-        return merged
+        return replaced
+
+    def item_snap(self, item: Item) -> ItemSnap:
+        """Return the snapshot entry of an item in its current state."""
+        return ItemSnap(
+            version=item.version,
+            in_tree=self.in_tree(item),
+            trashed=item.trashed,
+            folders=sorted(item.folders),
+            fields=self.fields_of(item),
+            tags=prefixed(tag_names(item.data), self._tag_prefix(item)),
+            notes=self._note_hashes(item),
+        )
 
     def _changed(self, side: Side, item: Item, base: ItemSnap) -> bool:
         fields = self.fields_of(item)
@@ -686,7 +700,8 @@ class Planner:
             if self._shared_note(note)
         }
 
-    def _plan_match(self, match: ItemMatch) -> None:
+    def _plan_match(self, match: ItemMatch, replaced: dict[str, str] | None = None) -> None:
+        """Plan one matched item from its state on each side and the snapshot."""
         trees = self.trees
         p = trees["personal"].items.get(match.personal)
         g = trees["group"].items.get(match.group[0]) if match.group else None
@@ -695,6 +710,12 @@ class Planner:
         )
         gkey = match.group[0] if match.group else ""
         sg = self.snap["group"].items.get(gkey) or self.item_bases.get(("group", gkey))
+        # A kept item that zotpair never saw: the merge is that side's change, not an edit to copy.
+        merged = replaced or {}
+        if sp is None and match.personal in merged and p is not None:
+            sp = self.item_snap(p)
+        if sg is None and gkey in merged and g is not None:
+            sg = self.item_snap(g)
         p_in, g_in = self.in_tree(p), self.in_tree(g)
         if sp is None or sg is None:
             if p_in and g_in:
@@ -1250,15 +1271,7 @@ def build_snapshot(cfg: Config, state: State, trees: dict[Side, Tree]) -> dict[s
             item = tree.items.get(key)
             if item is None:
                 continue
-            snap.items[key] = ItemSnap(
-                version=item.version,
-                in_tree=planner.in_tree(item),
-                trashed=item.trashed,
-                folders=sorted(item.folders),
-                fields=planner.fields_of(item),
-                tags=prefixed(tag_names(item.data), planner._tag_prefix(item)),
-                notes=planner._note_hashes(item),
-            )
+            snap.items[key] = planner.item_snap(item)
         for key, folder in tree.folders.items():
             snap.folders[key] = FolderSnap(
                 name=folder.name, parent=folder.parent, version=folder.version

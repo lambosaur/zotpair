@@ -24,8 +24,9 @@ The user-facing rules are in `README.md`.
   They never conflict.
 - A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,
   notes cross both ways, and both copies go to the folders of both sides.
-- After a merge (`dc:replaces`),
-  zotpair replaces the key in the match and plans nothing for that item in that run.
+- After a merge (`dc:replaces`), zotpair replaces the key in the match.
+  The merge itself is not copied to the other library,
+  but the other changes of the same interval still cross.
 - The text of a standalone note is a content field, whatever `metadata_update` says.
 - A shared note that loses its tag, or goes to the trash, sends its copy to the trash.
   Standalone notes follow the same rule;

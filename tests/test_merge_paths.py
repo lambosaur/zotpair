@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
@@ -115,3 +117,17 @@ def test_standalone_note_edit_crosses(env: Env) -> None:
     first_sync(env)
     notes = [d["note"] for d in zot.top_items(GROUP).values()]
     assert notes == ["<p>plan v2</p>"]
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
+    zot = env.zot
+    p, g1 = matched_pair(env)
+    g2 = zot.add_item(GROUP, [], **article("Alpha (again)", DOI="10.1/a"))
+    if seen:
+        first_sync(env)  # g2 joins the match as a group duplicate
+    zot.merge(GROUP, keep=g2, gone=g1)
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:new"}])
+    first_sync(env)
+    assert env.state().items[0].group == [g2]
+    assert zot.tags(GROUP, g2) == ["shared:new"]
