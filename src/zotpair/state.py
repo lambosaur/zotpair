@@ -142,7 +142,8 @@ class State:
         )
 
     def save(self, path: Path) -> None:
-        """Write the state atomically."""
+        """Check the state, then write it atomically: zotpair never writes a state it refuses."""
+        self.validate()
         write_private(path, self.to_json() + "\n")
 
     @classmethod

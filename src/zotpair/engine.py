@@ -659,7 +659,30 @@ class Planner:
 
     def _plan_matched_items(self) -> None:
         for match in list(self.plan.items):
-            self._plan_match(match, self._follow_merges(match))
+            replaced = self._follow_merges(match)
+            if replaced and self._absorb_merged(match):
+                continue
+            self._plan_match(match, replaced)
+
+    def _absorb_merged(self, match: ItemMatch) -> bool:
+        """Join two matches whose personal items were merged, so each key is in one match.
+
+        Returns:
+            True if the match was removed (absorbed into the other one).
+        """
+        twin = next(
+            (m for m in self.plan.items if m is not match and m.personal == match.personal), None
+        )
+        if twin is None:
+            return False
+        # Two personal items merged into one: their group copies are now duplicates.
+        twin.group.extend(k for k in match.group if k not in twin.group)
+        self.plan.items.remove(match)
+        self.plan.warnings.append(
+            f"Personal items merged into {match.personal}: group items "
+            f"{', '.join(twin.group)} are now duplicates of one document. Merge them in the group."
+        )
+        return True
 
     def _follow_merges(self, match: ItemMatch) -> dict[str, str]:
         """Replace merged keys and drop removed group duplicates.
@@ -681,6 +704,16 @@ class Planner:
             g = trees["group"].items.get(gkey)
             if g is None or g.trashed:
                 kept = self._resolve_merge("group", gkey)
+                owner = next((m for m in self.plan.items if m is not match and kept in m.group), None)
+                if kept is not None and owner is not None:
+                    # Merged into the copy of another item: keep the merged-away copy, so the
+                    # personal item follows the removal rule instead of sharing a group key.
+                    self.plan.warnings.append(
+                        f"Group item {gkey} was merged into {kept}, the copy of personal item "
+                        f"{owner.personal}: personal items {match.personal} and {owner.personal} "
+                        "are duplicates. Merge them in your library."
+                    )
+                    kept = None
                 if kept is not None:
                     self.plan.info.append(f"Group item {gkey} merged into {kept}.")
                     replaced[kept] = gkey

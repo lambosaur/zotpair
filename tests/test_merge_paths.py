@@ -188,3 +188,43 @@ def test_citation_key_with_space_kept(env: Env) -> None:
     zot.edit(PERSONAL, p, extra="new")
     first_sync(env)
     assert zot.lib(GROUP).items[g]["extra"] == "new\nCitation Key : g2024"
+
+
+def test_merge_of_two_matched_personal_items_keeps_state_loadable(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    ga, gb = env.group_item(a), env.group_item(b)
+    zot.merge(PERSONAL, keep=b, gone=a)
+    first_sync(env)
+    first_sync(env)  # state.json loads
+    (match,) = env.state().items
+    assert match.personal == b and sorted(match.group) == sorted([ga, gb])
+    assert any("duplicate" in line for line in env.output)
+
+
+def test_merge_of_two_matched_group_items_keeps_state_loadable(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    ga, gb = env.group_item(a), env.group_item(b)
+    zot.merge(GROUP, keep=gb, gone=ga)
+    first_sync(env)
+    assert any("duplicate" in line for line in env.output)
+    first_sync(env)  # state.json loads
+    assert sorted(m.group for m in env.state().items) == sorted([[ga], [gb]])
+    review = zot.collection_by_name(PERSONAL, "00_removed_in_group")
+    assert zot.lib(PERSONAL).items[a]["collections"] == [review]
+    assert len(zot.top_items(GROUP)) == 1
+
+
+def test_state_never_saved_invalid(tmp_path: object) -> None:
+    from pathlib import Path
+
+    from zotpair.state import ItemMatch
+
+    state = State(items=[ItemMatch("P1", ["G1"]), ItemMatch("P1", ["G2"])])
+    with pytest.raises(ValueError, match="P1"):
+        state.save(Path(str(tmp_path)) / "state.json")
