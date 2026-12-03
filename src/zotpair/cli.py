@@ -51,6 +51,12 @@ def _run(verbose: bool, action: Callable[[Console], Exit]) -> int:
     except ZotpairError as exc:
         click.echo(f"Error: {exc}", err=True)
         return int(exc.exit_code)
+    except KeyboardInterrupt:
+        click.echo("Interrupted.", err=True)
+        return int(Exit.ERROR)
+    except Exception as exc:  # noqa: BLE001 - the last net: a message and exit 1, not a traceback
+        click.echo(f"Internal error: {type(exc).__name__}: {exc}", err=True)
+        return int(Exit.ERROR)
 
 
 verbose_option = click.option("--verbose", is_flag=True, help="Print each request to Zotero.")

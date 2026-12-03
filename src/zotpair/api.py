@@ -107,8 +107,18 @@ class LocalApi:
         """Check that Zotero 10 or later answers, and return its `Zotero-Server-ID`."""
         response = self._send("GET", "")
         server_id = response.headers.get("Zotero-Server-ID")
-        if response.status_code != 200 or not server_id:
-            version = response.headers.get("X-Zotero-Version", "unknown")
+        version = response.headers.get("X-Zotero-Version", "unknown")
+        if response.status_code == 403:
+            raise ZoteroUnavailable(
+                f"Zotero (version {version}) answered 403: its local API is turned off. "
+                "Turn on Zotero > Settings > Advanced > "
+                '"Allow other applications on this computer to communicate with Zotero".'
+            )
+        if response.status_code != 200:
+            raise ZoteroUnavailable(
+                f"Zotero (version {version}) answered HTTP {response.status_code} at {BASE_URL}."
+            )
+        if not server_id:
             raise ZoteroUnavailable(
                 f"The Zotero app (version {version}) has no local API with write support. "
                 "zotpair needs Zotero 10 or later."

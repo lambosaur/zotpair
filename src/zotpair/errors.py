@@ -77,6 +77,10 @@ class MissingError(ZotpairError):
     exit_code = Exit.MISSING
 
 
+class InternalError(ZotpairError):
+    """An unexpected error or an interruption. The message names the log of the run."""
+
+
 class ConflictsOpen(ZotpairError):
     """The sync stopped on conflicts, or the conflicts file has open choices."""
 

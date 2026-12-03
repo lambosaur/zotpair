@@ -86,8 +86,8 @@ def test_conflicts_file_deleted_after_state_save(env: Env, monkeypatch: pytest.M
         original(self, target)  # type: ignore[arg-type]
 
     monkeypatch.setattr(State, "save", failing_save)
-    with pytest.raises(OSError, match="disk full"):
-        env.sync()
+    assert env.sync() == Exit.ERROR
+    assert "Internal error: OSError: disk full" in env.output[-1]
     assert path.exists()
 
 

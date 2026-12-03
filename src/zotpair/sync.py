@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,7 @@ from zotpair.errors import (
     ConfigError,
     ConflictsOpen,
     Exit,
+    InternalError,
     KeyRejected,
     MissingError,
     ZoteroUnavailable,
@@ -182,6 +184,18 @@ def _write_conflicts(
     return path, old
 
 
+def _record_failure(
+    log: RunLog, state: State, state_path: Path, execute: bool, message: str, code: int
+) -> None:
+    """Log a failed run and record it in `last_run`. A second error here never hides the first."""
+    with contextlib.suppress(OSError):
+        log.event("error", message=message, exit=code)
+        log.event("run_end", result="error", exit=code)
+        if execute and state_path.exists():
+            state.last_run = {"time": iso(), "result": "error", "message": message}
+            state.save(state_path)
+
+
 def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
     folder = pair_dir(name)
     if not (folder / "config.yaml").is_file():
@@ -193,31 +207,45 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
         if lock.stale:
             console.say(f"Warning: {lock.stale}")
         cfg = load(folder / "config.yaml")
-        server_id = api.ping()
         state_path = folder / "state.json"
         state = State.load(state_path)
-        if state.zotero_server_id and state.zotero_server_id != server_id:
-            raise ZoteroUnavailable(
-                f"The Zotero database changed: Zotero-Server-ID is {server_id}, "
-                f"and {state_path} was made with {state.zotero_server_id}. "
-                "Open the right Zotero profile, or move the state file away to start the pair again."
-            )
-        pair = resolve_pair(api, name, folder, cfg)
         session = state.session
         log_id = session.id if session else stamp()
         run = (session.runs + 1) if session else 1
         log = RunLog(folder / "logs", log_id, run)
-        log.event("run_start", pair=name, execute=execute, **api.versions)
-        if lock.stale:
-            log.event("warning", message=lock.stale)
         try:
+            server_id = api.ping()
+            log.event("run_start", pair=name, execute=execute, **api.versions)
+            if lock.stale:
+                log.event("warning", message=lock.stale)
+            if state.zotero_server_id and state.zotero_server_id != server_id:
+                raise ZoteroUnavailable(
+                    f"The Zotero database changed: Zotero-Server-ID is {server_id}, "
+                    f"and {state_path} was made with {state.zotero_server_id}. "
+                    "Open the right Zotero profile, "
+                    "or move the state file away to start the pair again."
+                )
+            pair = resolve_pair(api, name, folder, cfg)
             return _run(pair, state, state_path, execute, api, console, log, run, server_id)
-        except ZotpairError as exc:
-            log.event("error", message=str(exc), exit=int(exc.exit_code))
-            if execute and not isinstance(exc, ConflictsOpen | KeyRejected) and state_path.exists():
-                state.last_run = {"time": iso(), "result": "error", "message": str(exc)}
-                state.save(state_path)
+        except ConflictsOpen as exc:
+            with contextlib.suppress(OSError):
+                log.event("error", message=str(exc), exit=int(exc.exit_code))
             raise
+        except KeyRejected as exc:
+            with contextlib.suppress(OSError):
+                log.event("error", message=str(exc), exit=int(exc.exit_code))
+            raise
+        except ZotpairError as exc:
+            _record_failure(log, state, state_path, execute, str(exc), int(exc.exit_code))
+            raise
+        except KeyboardInterrupt:
+            message = f"Interrupted. Log: {log.path}"
+            _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
+            raise InternalError(message) from None
+        except Exception as exc:
+            message = f"Internal error: {type(exc).__name__}: {exc}. Log: {log.path}"
+            _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
+            raise InternalError(message) from exc
 
 
 def _run(
@@ -320,7 +348,16 @@ def _run(
         save=lambda: state.save(state_path),
         warn=lambda m: console.say(f"Warning: {m}"),
     )
-    written = applier.run()
+    try:
+        written = applier.run()
+    except ZotpairError as exc:
+        if not applier.written:
+            raise
+        raise type(exc)(
+            f"{exc} {applier.written} objects were written before the error; "
+            "state.json records them.",
+            exc.exit_code,
+        ) from exc
     for conflict, choice in plan.applied:
         log.event("choice", fingerprint=conflict.fingerprint, type=conflict.type, choice=choice)
     after = read_trees(api, pair, state)
@@ -336,7 +373,10 @@ def _run(
     if done_file is not None:  # only after the save: state.json never names a missing file
         done_file.unlink(missing_ok=True)
     log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
-    logs.prune(pair.folder / "logs", pair.cfg.logs_keep, protect=log.session)
+    try:
+        logs.prune(pair.folder / "logs", pair.cfg.logs_keep, protect=log.session)
+    except OSError as exc:
+        console.say(f"Warning: zotpair could not remove old logs ({exc}).")
     if applier.warnings:
         console.say(f"Done with {applier.warnings} warnings: {written} objects written.")
     else:
