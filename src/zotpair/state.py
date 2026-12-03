@@ -152,7 +152,7 @@ class State:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             return cls.from_dict(data)
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             raise ConfigError(
                 f"State file {path} is not valid ({exc}). zotpair writes this file: "
                 "restore it from a backup, or move it away to start the pair again."
@@ -180,7 +180,7 @@ class State:
                 conflicts=[ConflictRecord(**c) for c in raw.get("conflicts", [])],
                 runs=raw.get("runs", 0),
             )
-        return cls(
+        state = cls(
             zotero_server_id=data.get("zotero_server_id"),
             items=[
                 ItemMatch(personal=m["personal"], group=list(m["group"])) for m in matches["items"]
@@ -193,3 +193,30 @@ class State:
             pending_creates=[PendingCreate(**p) for p in data.get("pending_creates", [])],
             pending_uploads=[PendingUpload(**p) for p in data.get("pending_uploads", [])],
         )
+        state.validate()
+        return state
+
+    def validate(self) -> None:
+        """Check that each key appears in one match only, so writes reach the right counterpart.
+
+        Raises:
+            ValueError: a duplicate key, an empty group list, or a key that is not a string.
+        """
+
+        def unique(keys: list[object], what: str) -> None:
+            seen: set[object] = set()
+            for key in keys:
+                if not isinstance(key, str) or not key:
+                    raise ValueError(f"{what} key {key!r} is not a key")
+                if key in seen:
+                    raise ValueError(f"{what} key {key} appears in two matches")
+                seen.add(key)
+
+        for match in self.items:
+            if not match.group:
+                raise ValueError(f"personal item {match.personal} has an empty group list")
+        unique([m.personal for m in self.items], "personal item")
+        unique([k for m in self.items for k in m.group], "group item")
+        for what, pairs in (("folder", self.folders), ("note", self.notes)):
+            unique([p.personal for p in pairs], f"personal {what}")
+            unique([p.group for p in pairs], f"group {what}")

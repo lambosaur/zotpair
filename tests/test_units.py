@@ -186,3 +186,64 @@ def test_bad_review_names_refused(tmp_path: Path, line: str) -> None:
     path.write_text(BASE + line + "\n")
     with pytest.raises(ConfigError, match="review_folders"):
         config.load(path)
+
+
+def state_with(**matches: object) -> dict[str, object]:
+    import json
+
+    data = json.loads(State().to_json())
+    data["matches"].update(matches)
+    return data  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize(
+    ("matches", "word"),
+    [
+        ({"items": [{"personal": "P1", "group": ["G1"]}, {"personal": "P1", "group": ["G2"]}]}, "P1"),
+        ({"items": [{"personal": "P1", "group": ["G1"]}, {"personal": "P2", "group": ["G1"]}]}, "G1"),
+        ({"folders": [{"personal": "F1", "group": "H1"}, {"personal": "F1", "group": "H2"}]}, "F1"),
+        ({"notes": [{"personal": "N1", "group": "M1"}, {"personal": "N2", "group": "M1"}]}, "M1"),
+        ({"items": [{"personal": 5, "group": ["G1"]}]}, "5"),
+    ],
+)
+def test_state_duplicate_keys_refused(tmp_path: Path, matches: dict[str, object], word: str) -> None:
+    import json
+
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state_with(**matches)))
+    with pytest.raises(ConfigError, match=word):
+        State.load(path)
+
+
+def test_state_empty_group_refused(tmp_path: Path) -> None:
+    import json
+
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(state_with(items=[{"personal": "P1", "group": []}])))
+    with pytest.raises(ConfigError, match="P1"):
+        State.load(path)
+
+
+def test_home_and_pairs_mode_0700(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from zotpair.paths import home, pair_dir, write_private
+
+    monkeypatch.setenv("ZOTPAIR_HOME", str(tmp_path / "zhome"))
+    write_private(pair_dir("p") / "config.yaml", "x")
+    for folder in (home(), home() / "pairs", pair_dir("p")):
+        assert folder.stat().st_mode & 0o777 == 0o700, folder
+
+
+def test_unreadable_files_are_config_errors(tmp_path: Path) -> None:
+    bad = tmp_path / "config.yaml"
+    bad.write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(ConfigError, match="config.yaml"):
+        config.load(bad)
+    listed = tmp_path / "state.json"
+    listed.write_text("[1, 2]")
+    with pytest.raises(ConfigError, match="state.json"):
+        State.load(listed)
+    folder = tmp_path / "conflicts.yaml"
+    folder.mkdir()
+    session = Session(id="S", conflicts_file="conflicts.yaml")
+    with pytest.raises(ConfigError, match="conflicts.yaml"):
+        conflicts.read(folder, session)

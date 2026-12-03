@@ -98,6 +98,8 @@ def read(path: Path, session: Session) -> Choices:
         data = yamlio.load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ConfigError(f"YAML syntax error in {path}: {exc}. The file is unchanged.") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Cannot read {path}: {exc}") from exc
     entries = data.get("conflicts") if isinstance(data, dict) else None
     if not isinstance(entries, list):
         raise ConfigError(

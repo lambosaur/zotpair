@@ -32,9 +32,19 @@ def pair_dir(name: str) -> Path:
 
 
 def ensure_dir(path: Path) -> Path:
-    """Create a folder and its parents with mode 0700, and return it."""
+    """Create a folder and its parents, and return it.
+
+    The folder, and every folder between it and `home()`, get mode 0700.
+    """
     path.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     path.chmod(DIR_MODE)
+    root = home()
+    for folder in path.parents:
+        if folder != root and root not in folder.parents:
+            break
+        folder.chmod(DIR_MODE)
+        if folder == root:
+            break
     return path
 
 

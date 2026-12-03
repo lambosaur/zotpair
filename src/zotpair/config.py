@@ -151,6 +151,8 @@ def load(path: Path) -> Config:
         data = yamlio.load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ConfigError(f"YAML syntax error in {path}: {exc}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Cannot read {path}: {exc}") from exc
     return parse(data, path)
 
 
