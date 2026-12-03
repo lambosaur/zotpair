@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Written by setuptools-scm from the git tag
+src/zotpair/_version.py
+
+# Caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.rumdl_cache/
+
+# Environments
+.pixi/
+.venv/
+.envrc
+
+# Agents: personal settings and scratch files
+.claude/settings.local.json
+.claude/scratch/
+
+# Editors and OS
+# settings.json is built by the Workspace Config+ extension from settings.shared.json (tracked)
+# and settings.local.json (personal).
+.vscode/*
+!.vscode/settings.shared.json
+!.vscode/extensions.json
+*.code-workspace
+.idea/
+.DS_Store
