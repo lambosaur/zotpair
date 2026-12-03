@@ -83,6 +83,7 @@ class FakeZotero:
         self.relative_upload_url = False  # upload phase 1 answers with a path, not a URL
         self.local_api_enabled = True  # False: GET /api/ answers 403
         self.upload_status = 201  # status of the upload of the file bytes
+        self.replace_on_update = False  # True: an update replaces the whole object (PUT semantics)
         self._ids = (f"{n:08d}" for n in itertools.count(1))
 
     # ---- set-up helpers ----
@@ -400,7 +401,10 @@ class FakeZotero:
         successful: dict[str, Any] = {}
         for index, key, obj in changes:
             body = {k: v for k, v in obj.items() if k != "version"}
-            if key in store:
+            if key in store and self.replace_on_update:
+                kept: dict[str, Any] = {"collections": [], "tags": []} if kind == "items" else {}
+                store[key] = {**kept, **body} if kind == "collections" else self._complete(body)
+            elif key in store:
                 store[key].update(body)
                 if body.get("deleted") in (0, False):
                     store[key].pop("deleted", None)

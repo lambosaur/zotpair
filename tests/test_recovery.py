@@ -300,3 +300,34 @@ def test_standalone_note_moved_out_copy_reviewed(env: Env) -> None:
     assert not env.zot.lib(GROUP).items[copy].get("deleted")
     review = env.zot.collection_by_name(GROUP, "00_to_remove")
     assert env.zot.lib(GROUP).items[copy]["collections"] == [review]
+
+
+def test_update_safe_with_replace_semantics(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", volume="7"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.replace_on_update = True
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:x"}])
+    zot.lib(PERSONAL).collections[env.folders["models"]].update(name="arch", version=99)
+    first_sync(env)
+    group = zot.lib(GROUP).items[g]
+    assert (group["title"], group["DOI"], group["volume"]) == ("Alpha", "10.1/a", "7")
+    assert zot.tags(GROUP, g) == ["shared:x"]
+    gmodels = zot.lib(GROUP).collections[zot.collection_by_name(GROUP, "arch")]
+    assert gmodels["parentCollection"] in (False, None)
+
+
+def test_forced_delete_two_writes_same_item_no_412(env: Env) -> None:
+    zot = env.zot
+    x = zot.add_item(PERSONAL, [env.folders["benchmarks"]], **article("X", DOI="10.1/x"))
+    first_sync(env)
+    gx = env.group_item(x)
+    gbench = zot.collection_by_name(GROUP, "benchmarks")
+    zot.lib(PERSONAL).collections.pop(env.folders["benchmarks"])  # x leaves the tree with it
+    zot.lib(GROUP).collections[gbench].update(name="bench2", version=99)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    first_sync(env)
+    review = zot.collection_by_name(GROUP, "00_to_remove")
+    assert zot.lib(GROUP).items[gx]["collections"] == [review]

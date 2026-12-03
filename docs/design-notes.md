@@ -54,6 +54,9 @@ The user-facing rules are in `README.md`.
 ## Writes
 
 - Updates of one item (fields, folders, tags, restore) go in one write.
+- Each update sends the whole object as zotpair read it, with the changes applied,
+  so the result is the same whether Zotero patches or replaces objects.
+  A later write of the same object in the run uses the version that the earlier write returned.
 - Updates carry the version of each object; a changed object fails with 412, and the run stops.
 - Uploads use `If-None-Match: *`, as the upload flow requires.
 - Before each create batch, `state.json` records what is sent (the recovery journal).

@@ -81,6 +81,7 @@ class Applier:
         self.warn = warn
         self.review: dict[Side, str | None] = {s: trees[s].review for s in SIDES}
         self.written = 0
+        self.versions: dict[tuple[Side, str], int] = {}  # versions returned by this run's writes
 
     # ---- resolution of references ----
 
@@ -115,6 +116,40 @@ class Applier:
     def _old_collections(self, side: Side, key: str) -> list[str]:
         item = self.trees[side].items.get(key)
         return list(item.data.get("collections") or []) if item else []
+
+    def _version(self, side: Side, key: str, planned: int) -> int:
+        """Return the version to send: the one returned by an earlier write of this run, if any."""
+        return self.versions.get((side, key), planned)
+
+    def _remember(self, side: Side, keys: dict[int, str], result: WriteResult) -> None:
+        """Keep the new version of each written object, for later writes of the same run."""
+        for index, key in keys.items():
+            info = result.successful.get(index)
+            if info is None:
+                continue
+            version = info.get("version") or (info.get("data") or {}).get("version")
+            version = version or result.library_version
+            if version:
+                self.versions[(side, key)] = int(version)
+
+    def _full(self, side: Side, key: str) -> dict[str, Any]:
+        """Return the object as read, so an update is safe with patch or replace semantics."""
+        item = self.trees[side].items.get(key)
+        data = item.data if item is not None else None
+        if data is None:
+            note = next(
+                (i.notes[key] for i in self.trees[side].items.values() if key in i.notes), None
+            )
+            data = note.data if note is not None else {}
+        return {k: v for k, v in data.items() if k != "dateModified"}
+
+    def _folder_object(self, side: Side, key: str) -> dict[str, Any]:
+        tree = self.trees[side]
+        folder = tree.folders[key]
+        parent: str | bool = folder.parent
+        if parent == GROUP_ROOT:
+            parent = False
+        return {"name": folder.name, "parentCollection": parent}
 
     # ---- writes ----
 
@@ -234,7 +269,11 @@ class Applier:
                 objects = []
                 for action in chunk:
                     self.guard.folder(side, action.key, f'update folder "{action.path}"')
-                    obj: dict[str, Any] = {"key": action.key, "version": action.version}
+                    obj: dict[str, Any] = {
+                        **self._folder_object(side, action.key),
+                        "key": action.key,
+                        "version": self._version(side, action.key, action.version),
+                    }
                     if action.name is not None:
                         obj["name"] = action.name
                     if action.parent is not None:
@@ -243,6 +282,7 @@ class Applier:
                         obj["parentCollection"] = parent or False
                     objects.append(obj)
                 result = self._post(side, "collections", objects, create=False)
+                self._remember(side, {i: a.key for i, a in enumerate(chunk)}, result)
                 for index, action in enumerate(chunk):
                     if index not in result.failed:
                         self._logged(side, "update_folder", folder=action.key, to=action.to)
@@ -307,8 +347,12 @@ class Applier:
                             f"Write guard: {what} carries the reserved fields {reserved}. "
                             "Nothing more was written."
                         )
-                    obj: dict[str, Any] = {"key": action.key, "version": action.version}
-                    obj.update(action.fields)
+                    obj: dict[str, Any] = {
+                        **self._full(side, action.key),
+                        **action.fields,
+                        "key": action.key,
+                        "version": self._version(side, action.key, action.version),
+                    }
                     if action.folders is not None:
                         new = self._collections(side, action.folders, action.keep_collections)
                         self.guard.membership(
@@ -321,6 +365,7 @@ class Applier:
                         obj["deleted"] = 0
                     objects.append(obj)
                 result = self._post(side, "items", objects, create=False)
+                self._remember(side, {i: a.key for i, a in enumerate(chunk)}, result)
                 for index, action in enumerate(chunk):
                     if index not in result.failed:
                         self._logged(side, "update", item=action.key, changes=action.changes)
@@ -375,7 +420,11 @@ class Applier:
                 objects = []
                 for change in chunk_changes:
                     self.guard.item(side, change.key, f"update note {change.key}")
-                    obj: dict[str, Any] = {"key": change.key, "version": change.version}
+                    obj: dict[str, Any] = {
+                        **self._full(side, change.key),
+                        "key": change.key,
+                        "version": self._version(side, change.key, change.version),
+                    }
                     if isinstance(change, UpdateNote):
                         extra = sorted(set(change.data) - NOTE_FIELDS)
                         if extra:
@@ -388,6 +437,7 @@ class Applier:
                         obj["deleted"] = 1
                     objects.append(obj)
                 result = self._post(side, "items", objects, create=False)
+                self._remember(side, {i: c.key for i, c in enumerate(chunk_changes)}, result)
                 for index, change in enumerate(chunk_changes):
                     if index in result.failed:
                         continue
@@ -455,8 +505,16 @@ class Applier:
                     self.guard.item(side, action.key, what)
                     new = list(dict.fromkeys([*action.keep_collections, review]))
                     self.guard.membership(side, self._old_collections(side, action.key), new, what)
-                    objects.append({"key": action.key, "version": action.version, "collections": new})
+                    objects.append(
+                        {
+                            **self._full(side, action.key),
+                            "key": action.key,
+                            "version": self._version(side, action.key, action.version),
+                            "collections": new,
+                        }
+                    )
                 result = self._post(side, "items", objects, create=False)
+                self._remember(side, {i: a.key for i, a in enumerate(chunk)}, result)
                 for index, action in enumerate(chunk):
                     if index in result.failed:
                         continue
@@ -470,7 +528,8 @@ class Applier:
             if action.key == self.trees[action.side].root or action.key == self.review[action.side]:
                 raise ApiError(f'Refusing to delete the root or review folder "{action.path}".')
             self.guard.library(action.side, self.libs[action.side])
-            self.api.delete_collection(self.libs[action.side], action.key, action.version)
+            version = self._version(action.side, action.key, action.version)
+            self.api.delete_collection(self.libs[action.side], action.key, version)
             self.written += 1
             self.state.folders = [
                 p for p in self.state.folders if getattr(p, action.side) != action.key

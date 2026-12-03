@@ -34,8 +34,8 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 
 Check each point with a write to a test group before the first real sync.
 
-- [ ] Multi-object `POST` of partial objects with `key` and `version` updates them
-      (PATCH semantics), as on the web API.
+- [ ] Multi-object `POST` with `key` and `version` patches
+      or replaces objects. zotpair sends whole objects, so both answers are safe.
 - [ ] A failed precondition of one object comes back in `failed` with code 412.
 - [ ] `"deleted": 0` restores an item from the trash.
 - [ ] An attachment item created in a group, then its file upload,
