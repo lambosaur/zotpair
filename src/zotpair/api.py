@@ -91,8 +91,8 @@ class LocalApi:
             if method != "GET":
                 raise WriteOutcomeUnknown(
                     f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
-                    "Zotero may have applied it. Run the sync again: "
-                    "zotpair finds the copies it created."
+                    "Zotero may have applied it. Run the sync again: zotpair finds the items "
+                    "and notes it created, and retries unfinished PDF uploads."
                 ) from exc
             raise ZoteroUnavailable(
                 f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "

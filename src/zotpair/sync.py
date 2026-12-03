@@ -333,6 +333,11 @@ def _run(
     for warning in plan.warnings:
         log.event("warning", message=warning)
     print_plan(plan, console)
+    if state.pending_uploads:
+        console.say(
+            f"Pending PDF uploads: {len(state.pending_uploads)} (retried with --execute, "
+            "if the item is still in the tree on both sides)."
+        )
 
     if plan.conflicts:
         if execute:

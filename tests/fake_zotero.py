@@ -455,8 +455,9 @@ class FakeZotero:
         if request.headers.get("If-None-Match") != "*":
             return httpx.Response(428)
         if "upload" in form:
-            prefix, item, _ = self.uploads.pop(form["upload"])
+            prefix, item, md5 = self.uploads.pop(form["upload"])
             self.uploaded[(prefix, item)] = self.upload_data.pop(form["upload"])
+            self.libs[prefix].items[item]["md5"] = md5  # Zotero records the file of the item
             return httpx.Response(204)
         upload_key = f"UP{len(self.uploads) + len(self.uploaded) + 1:06d}"
         self.uploads[upload_key] = (lib.prefix, key, form["md5"])

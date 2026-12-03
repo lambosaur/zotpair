@@ -467,94 +467,145 @@ class Applier:
         self.warn(message)
         self.log.event(level, item=item, message=message)
 
-    def _stripped(self, attachment: str, filename: str, parent: str, tmp: Path) -> Path | None:
-        """Return a copy of the personal PDF without annotations, or None (with a warning)."""
-        label = f'PDF "{filename}" of personal item {parent}'
+    def _stripped(self, pending: PendingUpload, tmp: Path) -> tuple[Path | None, bool]:
+        """Return a copy of the personal PDF without annotations, and whether a retry may help.
+
+        No copy and no retry: no local file, or annotations remain (the PDF is never pushed).
+        """
+        label = f'PDF "{pending.filename}" of personal item {pending.personal_parent}'
         try:
-            source = self.api.file_path(self.libs["personal"], attachment)
+            source = self.api.file_path(self.libs["personal"], pending.personal_attachment)
         except ApiError as exc:
-            self._warn(f"{label} not uploaded: {exc}", parent)
-            return None
+            self._warn(f"{label} not uploaded ({exc}); zotpair will retry at the next run.", label)
+            return None, True
         if source is None or not source.is_file():
-            self._warn(f"{label} has no local file; not uploaded. Metadata is synced.", parent)
-            return None
-        stripped = tmp / filename
+            self._warn(f"{label} has no local file; not uploaded. Metadata is synced.", label)
+            return None, False
+        stripped = tmp / pending.filename
         try:
             pdf.strip_annotations(source, stripped)
         except (pikepdf.PdfError, OSError, ValueError) as exc:
-            self._warn(f"{label} not uploaded: annotation removal failed ({exc}).", parent, "error")
-            return None
-        return stripped
+            self._warn(f"{label} not uploaded: annotation removal failed ({exc}).", label, "error")
+            return None, False
+        return stripped, True
 
-    def _upload(self, key: str, stripped: Path, filename: str, attachment: str, parent: str) -> bool:
-        """Upload a file to a group attachment item; on failure, keep it for the next run."""
+    def _drop(self, pending: PendingUpload) -> None:
+        if pending in self.state.pending_uploads:
+            self.state.pending_uploads.remove(pending)
+
+    def _attachment(self, pending: PendingUpload) -> str | None:
+        """Return the group attachment item of a push, created (or found again) if needed."""
+        if pending.group_attachment:
+            return pending.group_attachment
+        parent = self.trees["group"].items.get(pending.group_parent)
+        for att in parent.attachments if parent is not None else []:
+            # An attachment without file and with this name: a create whose answer was lost.
+            if att.data.get("filename") == pending.filename and not att.data.get("md5"):
+                pending.group_attachment = att.key
+                self.guard.created_item("group", att.key)
+                self.save()
+                return att.key
+        attachment = {
+            "itemType": "attachment",
+            "parentItem": pending.group_parent,
+            "linkMode": "imported_file",
+            "title": pending.filename,
+            "contentType": "application/pdf",
+            "filename": pending.filename,
+            "tags": [],
+        }
+        result: WriteResult | None = None
         try:
-            self.api.upload_file(self.libs["group"], key, stripped, filename)
+            result = self._post("group", "items", [attachment], create=True)
+            info = result.failed.get(0, {})
+            reason = f"code {info.get('code')}: {info.get('message')}"
         except ApiError as exc:
+            reason = str(exc)
+        if result is None or 0 not in result.successful:
             self._warn(
-                f'PDF "{filename}" not uploaded to group attachment {key} ({exc}); '
-                "zotpair will retry at the next run.",
-                parent,
+                f'PDF "{pending.filename}" not uploaded: the group refused its attachment item '
+                f"({reason}); zotpair will retry at the next run.",
+                pending.personal_parent,
             )
-            pending = PendingUpload(attachment, key, filename)
-            if pending not in self.state.pending_uploads:
-                self.state.pending_uploads.append(pending)
-            return False
-        self.state.pending_uploads = [
-            p for p in self.state.pending_uploads if p.group_attachment != key
-        ]
-        self.written_keys["group"].add(parent)
-        return True
+            return None
+        key = str(result.successful[0]["key"])
+        self.guard.created_item("group", key)
+        pending.group_attachment = key
+        self.save()
+        return key
+
+    def _push(self, pending: PendingUpload) -> None:
+        """Push one PDF: copy without annotations, attachment item, file. Keep it on failure."""
+        with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
+            stripped, retry = self._stripped(pending, Path(tmp))
+            if stripped is None:
+                if not retry:
+                    self._drop(pending)
+                self.save()
+                return
+            key = self._attachment(pending)
+            if key is None:
+                return
+            try:
+                self.api.upload_file(self.libs["group"], key, stripped, pending.filename)
+            except ApiError as exc:
+                self._warn(
+                    f'PDF "{pending.filename}" not uploaded to group attachment {key} ({exc}); '
+                    "zotpair will retry at the next run.",
+                    pending.personal_parent,
+                )
+                return
+        self._drop(pending)
+        self.written_keys["group"].add(pending.group_parent)
+        self._logged("group", "upload_pdf", item=key, parent=pending.group_parent)
+        self.save()
 
     def _uploads(self, uploads: list[UploadPdf]) -> None:
-        """Upload a copy without annotations of each PDF of the new group items."""
+        """Push a copy without annotations of each PDF of the new group items."""
         for action in uploads:
             parent = self.item_key(action.parent, "group")
             filename = Path(action.filename).name or f"{action.attachment}.pdf"
             self.guard.item("group", parent, f'upload PDF "{filename}"')
-            with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
-                stripped = self._stripped(action.attachment, filename, action.parent.key, Path(tmp))
-                if stripped is None:
-                    continue
-                attachment = {
-                    "itemType": "attachment",
-                    "parentItem": parent,
-                    "linkMode": "imported_file",
-                    "title": action.title,
-                    "contentType": "application/pdf",
-                    "filename": filename,
-                    "tags": [],
-                }
-                result = self._post("group", "items", [attachment], create=True)
-                self._raise_failed("group", "items", [attachment], result)
-                key = str(result.successful[0]["key"])
-                self.guard.created_item("group", key)
-                if self._upload(key, stripped, filename, action.attachment, parent):
-                    self._logged("group", "upload_pdf", item=key, parent=parent)
+            pending = PendingUpload(action.attachment, "", filename, action.parent.key, parent)
+            self.state.pending_uploads.append(pending)  # recorded before any write
             self.save()
+            self._push(pending)
+
+    def _retry_blocker(self, pending: PendingUpload) -> str | None:
+        """Return why a pending push must not run any more, or None."""
+        personal = self.trees["personal"].items.get(pending.personal_parent)
+        group = self.trees["group"].items.get(pending.group_parent)
+        matched = any(
+            m.personal == pending.personal_parent and pending.group_parent in m.group
+            for m in self.state.items
+        )
+        if personal is None or not personal.in_tree or group is None or not group.in_tree:
+            return "the item is no longer in the tree on both sides"
+        if not matched:
+            return "the item and its group copy are no longer matched"
+        if pending.group_attachment:
+            live = {a.key for a in group.attachments if not a.data.get("deleted")}
+            if pending.group_attachment not in live:
+                return "its group attachment item was removed"
+        return None
 
     def _retry_uploads(self) -> None:
-        """Upload again the files that an earlier run could not upload."""
-        for pending in list(self.state.pending_uploads):
-            if pending not in self.retry:
-                continue  # added in this run: retried by the next one
-            self.guard.created_item("group", pending.group_attachment)  # zotpair created it
-            with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
-                stripped = self._stripped(
-                    pending.personal_attachment,
-                    pending.filename,
-                    pending.personal_attachment,
-                    Path(tmp),
-                )
-                if stripped is not None and self._upload(
-                    pending.group_attachment,
-                    stripped,
-                    pending.filename,
-                    pending.personal_attachment,
-                    pending.group_attachment,
-                ):
-                    self._logged("group", "upload_pdf", item=pending.group_attachment, retry=True)
-            self.save()
+        """Push again the PDFs that an earlier run could not push, if they still belong."""
+        for pending in self.retry:
+            if pending not in self.state.pending_uploads:
+                continue
+            reason = self._retry_blocker(pending)
+            if reason is not None:
+                self._drop(pending)
+                self.save()
+                message = f'PDF "{pending.filename}" is no longer pushed: {reason}.'
+                self.warn(message)
+                self.log.event("warning", item=pending.personal_parent, message=message)
+                continue
+            self.guard.item("group", pending.group_parent, f'upload PDF "{pending.filename}"')
+            if pending.group_attachment:
+                self.guard.created_item("group", pending.group_attachment)  # checked above
+            self._push(pending)
 
     def _reviews(self, reviews: list[ReviewItem]) -> None:
         for side in SIDES:

@@ -85,11 +85,13 @@ class PendingCreate:
 
 @dataclass
 class PendingUpload:
-    """A PDF whose group attachment item exists, but whose file upload failed."""
+    """A PDF push that did not finish: zotpair tries it again at the next runs."""
 
     personal_attachment: str
-    group_attachment: str
+    group_attachment: str  # "" until the group attachment item exists
     filename: str
+    personal_parent: str = ""
+    group_parent: str = ""
 
 
 @dataclass
