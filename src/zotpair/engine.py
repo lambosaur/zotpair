@@ -722,7 +722,7 @@ class Planner:
                 if self._changed("personal", p, sp):
                     self.delete_vs_change(match, "group", p, g)
                 else:
-                    self.review("personal", p, "removed in the group")
+                    self.remove_copy("personal", p, g, "removed in the group")
             else:
                 self.restore("group", match, p)
         elif g_in:
@@ -731,9 +731,23 @@ class Planner:
                 for gkey in match.group:
                     gi = trees["group"].items.get(gkey)
                     if gi is not None and self.in_tree(gi):
-                        self.review("group", gi, "removed in the personal library")
+                        self.remove_copy("group", gi, p, "removed in the personal library")
             else:
                 self.delete_vs_change(match, "personal", p, g)
+
+    def remove_copy(self, side: Side, copy: Item, source: Item | None, reason: str) -> None:
+        """Remove the copy of a removed item.
+
+        A note whose source lost its shared tag or went to the trash: the copy goes to the trash.
+        Anything else: the copy goes to the review folder.
+        """
+        unshared = source is None or source.trashed or not self.eligible(source)
+        if copy.item_type == "note" and unshared:
+            self.plan.actions.append(
+                TrashNote(side=side, key=copy.key, version=copy.version, title=copy.title)
+            )
+            return
+        self.review(side, copy, reason)
 
     def delete_vs_change(
         self, match: ItemMatch, removed: Side, p: Item | None, g: Item | None
@@ -1173,6 +1187,9 @@ class Planner:
     def create(self, side: Side, source: Item, replaces: str | None = None) -> None:
         """Plan a new copy of an item on `side`, with its shared notes and, to the group, PDFs."""
         src = other(side)
+        if replaces is not None:
+            # The notes of the gone copy are gone too: their pairs would raise false conflicts.
+            self.plan.notes = [p for p in self.plan.notes if getattr(p, src) not in source.notes]
         refs = self.map_folders(src, source.folders)
         where = ", ".join(
             self.trees[r.side].path(r.key) + (" (new)" if r.side == src else "") for r in refs

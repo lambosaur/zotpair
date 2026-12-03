@@ -120,6 +120,10 @@ def read_tree(
     if missing:
         for obj in api.items_by_key(lib, missing):
             raw[obj["key"]] = obj
+            if not obj["data"].get("parentItem"):
+                # A matched item outside the tree: its shared notes still count.
+                for child in api.children(lib, obj["key"]):
+                    raw[child["key"]] = child
 
     tree_folders = set(tree.folders) | {root}
     for key, obj in raw.items():

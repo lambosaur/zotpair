@@ -231,3 +231,72 @@ def test_state_schema_1_loads(tmp_path: object) -> None:
     data.pop("pending_creates", None)
     path.write_text(json.dumps(data))
     assert State.load(path).pending_creates == []
+
+
+@pytest.mark.parametrize("outside", ["personal", "group"])
+def test_restore_keeps_live_shared_notes(env: Env, outside: str) -> None:
+    zot = env.zot
+    shared_root = zot.add_collection(GROUP, "SHARED")
+    elsewhere = zot.add_collection(GROUP, "elsewhere")
+    env.configure("collection: null", f"collection: {shared_root}")
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    note = zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    (copy,) = zot.children(GROUP, g, "note")
+    if outside == "personal":
+        zot.edit(PERSONAL, p, collections=[env.outside])
+        zot.edit(GROUP, g, tags=[{"tag": "shared:keep"}])
+        winner = "group"
+    else:
+        zot.edit(GROUP, g, collections=[elsewhere])
+        zot.edit(PERSONAL, p, tags=[{"tag": "shared:keep"}])
+        winner = "personal"
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: winner})
+    first_sync(env)
+    assert not zot.lib(PERSONAL).items[note].get("deleted")
+    assert not zot.lib(GROUP).items[copy["key"]].get("deleted")
+
+
+def test_recreated_copy_has_no_stale_note_conflict(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.trash(GROUP, g)
+    first_sync(env)  # the personal item goes to the review folder
+    zot.erase(GROUP, copy["key"])
+    zot.erase(GROUP, g)
+    zot.edit(PERSONAL, p, collections=[env.root])  # the user brings it back: a new group copy
+    first_sync(env)
+    assert env.group_item(p) != g
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def standalone(env: Env) -> tuple[str, str]:
+    note = env.zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    return note, env.group_item(note)
+
+
+def test_standalone_note_untagged_copy_trashed(env: Env) -> None:
+    note, copy = standalone(env)
+    env.zot.edit(PERSONAL, note, tags=[])
+    first_sync(env)
+    assert env.zot.lib(GROUP).items[copy].get("deleted")
+    assert env.zot.lib(GROUP).items[copy]["collections"] == []
+
+
+def test_standalone_note_moved_out_copy_reviewed(env: Env) -> None:
+    note, copy = standalone(env)
+    env.zot.edit(PERSONAL, note, collections=[env.outside])
+    first_sync(env)
+    assert not env.zot.lib(GROUP).items[copy].get("deleted")
+    review = env.zot.collection_by_name(GROUP, "00_to_remove")
+    assert env.zot.lib(GROUP).items[copy]["collections"] == [review]

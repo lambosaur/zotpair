@@ -27,8 +27,10 @@ The user-facing rules are in `README.md`.
 - After a merge (`dc:replaces`),
   zotpair replaces the key in the match and plans nothing for that item in that run.
 - The text of a standalone note is a content field, whatever `metadata_update` says.
-- A shared note that loses its tag, or goes to the trash,
-  sends its copy to the trash. zotpair moves notes to the trash, and never deletes them.
+- A shared note that loses its tag, or goes to the trash, sends its copy to the trash.
+  Standalone notes follow the same rule;
+  a standalone note moved out of the tree sends its copy to the review folder,
+  like an item. zotpair moves notes to the trash, and never deletes them.
 
 ## Matching
 

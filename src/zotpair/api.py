@@ -177,6 +177,13 @@ class LocalApi:
             )
         return found
 
+    def children(self, lib: Library, key: str) -> list[dict[str, Any]]:
+        """Return the child items (notes, attachments) of an item, trashed ones included."""
+        result: list[dict[str, Any]] = self.get_json(
+            f"{lib.prefix}/items/{key}/children", {"includeTrashed": "1"}
+        )
+        return result
+
     def file_path(self, lib: Library, key: str) -> Path | None:
         """Return the local path of the file of an attachment, or None if it has no file."""
         response = self._send("GET", f"{lib.prefix}/items/{key}/file/view/url")
