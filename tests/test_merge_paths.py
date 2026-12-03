@@ -1,0 +1,117 @@
+"""Planner paths for notes, metadata fields and tags that the acceptance cases do not reach."""
+
+from __future__ import annotations
+
+from tests.conftest import GROUP, PERSONAL, Env
+from tests.test_acceptance import article, first_sync
+from zotpair.errors import Exit
+
+
+def notes_of(env: Env, prefix: str, parent: str) -> list[str]:
+    return sorted(n["note"] for n in env.zot.children(prefix, parent, "note"))
+
+
+def matched_pair(env: Env, **fields: object) -> tuple[str, str]:
+    p = env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", **fields))
+    first_sync(env)
+    return p, env.group_item(p)
+
+
+def test_group_note_edit_reaches_personal(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    zot.add_note(PERSONAL, p, "<p>v1</p>", ["shared:x"])
+    first_sync(env)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.edit(GROUP, copy["key"], note="<p>v2</p>")
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == ["<p>v2</p>"]
+
+
+def test_group_note_removed_trashes_personal_copy(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    note = zot.add_note(GROUP, g, "<p>from group</p>", ["shared:x"])
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == ["<p>from group</p>"]
+    zot.trash(GROUP, note)
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == []
+
+
+def test_note_content_conflict_both_edited(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    note = zot.add_note(PERSONAL, p, "<p>v1</p>", ["shared:x"])
+    first_sync(env)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.edit(PERSONAL, note, note="<p>mine</p>")
+    zot.edit(GROUP, copy["key"], note="<p>theirs</p>")
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: content" in env.conflicts_file().read_text()
+
+
+def test_fill_empty_personal_to_group(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    zot.edit(PERSONAL, p, volume="12")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["volume"] == "12"
+
+
+def test_overwrite_personal_to_group(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["volume"] == "2"
+
+
+def test_extra_with_citation_key_on_update(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, extra="old")
+    zot.edit(GROUP, g, extra="old\nCitation Key: g2024")
+    first_sync(env)
+    zot.edit(PERSONAL, p, extra="new")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["extra"] == "new\nCitation Key: g2024"
+
+
+def test_content_choice_group(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    zot.edit(GROUP, g, volume="3")
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    assert zot.lib(PERSONAL).items[p]["volume"] == "3"
+
+
+def test_standalone_attachment_never_crosses(env: Env) -> None:
+    zot = env.zot
+    zot.add_item(
+        PERSONAL,
+        [env.root],
+        itemType="attachment",
+        linkMode="imported_file",
+        title="Loose PDF",
+        contentType="application/pdf",
+    )
+    first_sync(env)
+    assert zot.top_items(GROUP) == {}
+
+
+def test_standalone_note_edit_crosses(env: Env) -> None:
+    zot = env.zot
+    note = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    zot.edit(PERSONAL, note, note="<p>plan v2</p>")
+    first_sync(env)
+    notes = [d["note"] for d in zot.top_items(GROUP).values()]
+    assert notes == ["<p>plan v2</p>"]
