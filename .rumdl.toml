@@ -1,0 +1,38 @@
+# Markdown format and lint: one sentence per line, width 102 (the line length of ruff).
+# One file for the hooks, `pixi run rumdl`, the language server (vim), and the VS Code extension.
+[global]
+flavor = "standard"
+line_length = 102
+disable = ["MD033", "MD041"]
+exclude = []
+force_exclude = true
+
+[MD004]
+style = "dash"
+
+[MD013]
+line-length = 102
+reflow = true
+reflow-mode = "semantic-line-breaks"
+blockquotes = false
+code-blocks = false
+tables = false
+
+[MD024]
+siblings-only = true
+
+[MD025]
+front-matter-title = ""
+
+[MD046]
+style = "fenced"
+
+[MD049]
+style = "underscore"
+
+[MD050]
+style = "asterisk"
+
+[MD060]
+enabled = true
+style = "aligned"

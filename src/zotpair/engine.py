@@ -1,0 +1,1116 @@
+"""Build the plan of a run from the snapshot and both trees (spec sections 6, 7 and 8).
+
+The planner reads; it never writes. A change on one side only is applied to the other side.
+A change on both sides is a conflict. A conflict with a valid choice becomes actions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from zotpair.config import Config
+from zotpair.identifiers import Identifiers
+from zotpair.matching import match_items
+from zotpair.model import (
+    GROUP_ROOT,
+    NEVER_CROSS,
+    SIDES,
+    Folder,
+    Item,
+    Note,
+    Side,
+    Tree,
+    is_empty,
+    merge_tags,
+    metadata,
+    note_hash,
+    other,
+    plain,
+    prefixed,
+    strip_citation_key,
+    tag_names,
+)
+from zotpair.plan import (
+    Action,
+    Conflict,
+    CreateFolder,
+    CreateItem,
+    CreateNote,
+    DeleteFolder,
+    Plan,
+    Ref,
+    ReviewItem,
+    TrashNote,
+    UpdateFolder,
+    UpdateItem,
+    UpdateNote,
+    UploadPdf,
+)
+from zotpair.state import FolderSnap, ItemMatch, ItemSnap, KeyPair, SideSnap, State
+from zotpair.yamlio import FlowMap
+
+# Fields that a new copy never takes from its source.
+_NOT_COPIED = {
+    "key",
+    "version",
+    "collections",
+    "relations",
+    "dateAdded",
+    "dateModified",
+    "deleted",
+    "parentItem",
+    "tags",
+    "inPublications",  # My Publications exists only in a personal library
+}
+_MAX_MERGE_CHAIN = 20
+
+
+def _citation_key_lines(extra: str) -> list[str]:
+    return [line for line in extra.splitlines() if line.strip().lower().startswith("citation key:")]
+
+
+@dataclass
+class _Pending:
+    """A folder deletion that waits for the item plan, to check that the folder ends empty."""
+
+    side: Side  # side where the folder still exists
+    key: str
+    pair: KeyPair
+
+
+class Planner:
+    """Compute the plan of one run. Create one planner for each run."""
+
+    def __init__(
+        self,
+        cfg: Config,
+        state: State,
+        personal: Tree,
+        group: Tree,
+        choices: dict[str, str] | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.trees: dict[Side, Tree] = {"personal": personal, "group": group}
+        self.snap: dict[str, SideSnap] = state.snapshot
+        self.choices = choices or {}
+        self.plan = Plan(
+            items=[ItemMatch(m.personal, list(m.group)) for m in state.items],
+            folders=[KeyPair(m.personal, m.group) for m in state.folders],
+            notes=[KeyPair(m.personal, m.group) for m in state.notes],
+        )
+        self.mirror = cfg.folders == "mirror"
+        self.creating: dict[Side, set[str]] = {"personal": set(), "group": set()}
+        self.deleting: dict[Side, set[str]] = {"personal": set(), "group": set()}
+        self.pending: list[_Pending] = []
+        self.updates: dict[tuple[Side, str], UpdateItem] = {}
+        self.reviewed: dict[Side, set[str]] = {"personal": set(), "group": set()}
+
+    # ---- entry point ----
+
+    def run(self) -> Plan:
+        """Return the plan."""
+        if self.mirror:
+            self._plan_folders()
+        self._plan_matched_items()
+        self._plan_unmatched_items()
+        if self.mirror:
+            self._plan_folder_deletions()
+        self._plan_review_folders()
+        return self.plan
+
+    # ---- helpers: eligibility, folders, conflicts ----
+
+    def _tag_prefix(self, item: Item) -> str:
+        return self.cfg.note_tag_prefix if item.item_type == "note" else self.cfg.tag_prefix
+
+    def _shared_note(self, note: Note) -> bool:
+        return not note.trashed and any(
+            t.startswith(self.cfg.note_tag_prefix) for t in tag_names(note.data)
+        )
+
+    def eligible(self, item: Item) -> bool:
+        """Return True for an item type that crosses, and for a standalone note that is shared."""
+        if item.item_type in NEVER_CROSS:
+            return False
+        if self.cfg.item_types is not None and item.item_type not in self.cfg.item_types:
+            return False
+        if item.item_type == "note":
+            return any(t.startswith(self.cfg.note_tag_prefix) for t in tag_names(item.data))
+        return True
+
+    def in_tree(self, item: Item | None) -> bool:
+        """Return True if the item is in the tree, and eligible."""
+        return item is not None and item.in_tree and self.eligible(item)
+
+    def fields_of(self, item: Item) -> dict[str, Any]:
+        """Return the compared fields of an item: metadata, and the text of a standalone note."""
+        fields = metadata(item.data)
+        if item.item_type == "note":
+            fields["note"] = str(item.data.get("note") or "")
+        return fields
+
+    def _counterpart_folder(self, side: Side, key: str) -> str | None:
+        src, dst = self.trees[side], self.trees[other(side)]
+        if key == src.root:
+            return dst.root
+        for pair in self.plan.folders:
+            if getattr(pair, side) == key:
+                return str(getattr(pair, other(side)))
+        return None
+
+    def folder_ref(self, side: Side, key: str) -> Ref:
+        """Return the folder of the other side that matches a folder of this side."""
+        dst = other(side)
+        if key in self.creating[side]:
+            return Ref(side, key)
+        counterpart = self._counterpart_folder(side, key)
+        if counterpart is not None and self.trees[dst].is_tree_folder(counterpart):
+            return Ref(dst, counterpart)
+        return Ref(dst, self.trees[dst].root)
+
+    def map_folders(self, side: Side, keys: frozenset[str] | list[str]) -> list[Ref]:
+        """Map the folders of an item on one side to folders of the other side."""
+        dst = other(side)
+        root = Ref(dst, self.trees[dst].root)
+        if not self.mirror:
+            return [root]
+        refs: list[Ref] = []
+        for key in sorted(keys):
+            if key in self.creating[side]:
+                ref = Ref(side, key)
+            else:
+                counterpart = self._counterpart_folder(side, key)
+                if (
+                    counterpart is None
+                    or counterpart in self.deleting[dst]
+                    or not self.trees[dst].is_tree_folder(counterpart)
+                ):
+                    continue
+                ref = Ref(dst, counterpart)
+            if ref not in refs:
+                refs.append(ref)
+        return refs or [root]
+
+    def same_place(self, p: Item, g: Item) -> bool:
+        """Return True if both items are in matching folders."""
+        if not self.mirror:
+            return True
+        mapped = set(self.map_folders("personal", p.folders))
+        return mapped == {Ref("group", k) for k in g.folders}
+
+    def paths(self, side: Side, keys: frozenset[str] | list[str]) -> str:
+        """Return the folder paths of an item, for messages."""
+        tree = self.trees[side]
+        return ", ".join(sorted(tree.path(k) for k in keys)) or "(outside the tree)"
+
+    def decide(self, conflict: Conflict) -> str | None:
+        """Return the choice for a conflict, or record the conflict as open."""
+        choice = self.choices.get(conflict.fingerprint)
+        if choice is not None and choice in conflict.options:
+            self.plan.applied.append((conflict, choice))
+            return choice
+        if all(c.fingerprint != conflict.fingerprint for c in self.plan.conflicts):
+            self.plan.conflicts.append(conflict)
+        return None
+
+    def _item_info(self, side: Side, item: Item | None, key: str) -> FlowMap:
+        info = FlowMap(item=key)
+        if item is not None:
+            info["title"] = item.title
+            info["folder"] = self.paths(side, item.folders)
+            if item.trashed:
+                info["state"] = "in the trash"
+            elif item.in_review:
+                info["state"] = "in the review folder"
+            elif not item.folders:
+                info["state"] = "outside the tree"
+        else:
+            info["state"] = "deleted"
+        return info
+
+    def update(self, side: Side, item: Item) -> UpdateItem:
+        """Return the update action of an item, created on first use."""
+        key = (side, item.key)
+        if key not in self.updates:
+            action = UpdateItem(side=side, key=item.key, version=item.version, title=item.title)
+            self.updates[key] = action
+            self.plan.actions.append(action)
+        return self.updates[key]
+
+    def set_folders(self, side: Side, item: Item, refs: list[Ref], why: str) -> None:
+        """Plan new tree folders for an item, keeping its collections outside the tree."""
+        tree = self.trees[side]
+        action = self.update(side, item)
+        action.folders = refs
+        action.keep_collections = [
+            c
+            for c in item.data.get("collections") or []
+            if not tree.is_tree_folder(c) and c not in tree.review_keys
+        ]
+        action.changes.append(why)
+
+    def review(self, side: Side, item: Item, reason: str) -> None:
+        """Plan the move of an item to the review folder of its side."""
+        if item.key in self.reviewed[side]:
+            return
+        self.reviewed[side].add(item.key)
+        tree = self.trees[side]
+        keep = [
+            c
+            for c in item.data.get("collections") or []
+            if not tree.is_tree_folder(c) and c not in tree.review_keys
+        ]
+        self.plan.actions.append(
+            ReviewItem(
+                side=side,
+                key=item.key,
+                version=item.version,
+                keep_collections=keep,
+                title=item.title,
+                reason=reason,
+            )
+        )
+
+    # ---- folders ----
+
+    def _plan_folders(self) -> None:
+        trees, snap = self.trees, self.snap
+        for pair in list(self.plan.folders):
+            pf = trees["personal"].folders.get(pair.personal)
+            gf = trees["group"].folders.get(pair.group)
+            bp = snap["personal"].folders.get(pair.personal)
+            bg = snap["group"].folders.get(pair.group)
+            if pf is None and gf is None:
+                self.plan.folders.remove(pair)
+                self.plan.info.append(f"Folder {pair.personal} / {pair.group} deleted on both sides.")
+                continue
+            if pf is None or gf is None:
+                live_side: Side = "group" if pf is None else "personal"
+                live = gf if pf is None else pf
+                assert live is not None  # noqa: S101 - one of the two exists
+                base = bg if pf is None else bp
+                changed = base is not None and (live.name != base.name or live.parent != base.parent)
+                chosen = self.choices.get(f"folder:{pair.personal}:{pair.group}")
+                if changed or chosen == live_side:
+                    cause = "deleted on one side, changed on the other"
+                    self._folder_conflict(pair, live_side, live, cause)
+                else:
+                    self.deleting[live_side].add(live.key)
+                    self.pending.append(_Pending(live_side, live.key, pair))
+                continue
+            if bp is None or bg is None:
+                continue
+            p_ren, g_ren = pf.name != bp.name, gf.name != bg.name
+            p_mov, g_mov = pf.parent != bp.parent, gf.parent != bg.parent
+            parent_differs = self.folder_ref("personal", pf.parent) != Ref("group", gf.parent)
+            if (p_ren and g_ren and pf.name != gf.name) or (p_mov and g_mov and parent_differs):
+                self._folder_conflict(pair, None, None, "renamed or moved differently on each side")
+                continue
+            if (p_ren and not g_ren) or (p_mov and not g_mov):
+                self._update_folder("group", gf, pf, p_ren and not g_ren, p_mov and not g_mov)
+            if (g_ren and not p_ren) or (g_mov and not p_mov):
+                self._update_folder("personal", pf, gf, g_ren and not p_ren, g_mov and not p_mov)
+        for side in SIDES:
+            self._plan_new_folders(side)
+
+    def _update_folder(
+        self, side: Side, target: Folder, source: Folder, name: bool, parent: bool
+    ) -> None:
+        tree = self.trees[side]
+        src_side = other(side)
+        new_parent = self.folder_ref(src_side, source.parent) if parent else None
+        self.plan.actions.append(
+            UpdateFolder(
+                side=side,
+                key=target.key,
+                version=target.version,
+                name=source.name if name else None,
+                parent=new_parent,
+                path=tree.path(target.key),
+                to=self.trees[src_side].path(source.key),
+            )
+        )
+
+    def _plan_new_folders(self, side: Side) -> None:
+        tree = self.trees[side]
+        dst = other(side)
+        dst_tree = self.trees[dst]
+        matched = {getattr(p, side) for p in self.plan.folders}
+        matched_dst = {getattr(p, dst) for p in self.plan.folders}
+        todo = (k for k in tree.folders if k not in matched and k not in self.creating[side])
+        for key in sorted(todo, key=tree.depth):
+            folder = tree.folders[key]
+            parent = self.folder_ref(side, folder.parent)
+            twin = None
+            if parent.side == dst:
+                for cand in dst_tree.folders.values():
+                    if (
+                        cand.key not in matched_dst
+                        and cand.name == folder.name
+                        and cand.parent == parent.key
+                    ):
+                        twin = cand.key
+                        break
+            if twin is not None:
+                pair = KeyPair(key, twin) if side == "personal" else KeyPair(twin, key)
+                self.plan.folders.append(pair)
+                matched_dst.add(twin)
+                self.plan.info.append(f'Folder "{tree.path(key)}" matched by name.')
+                continue
+            self.creating[side].add(key)
+            self.plan.actions.append(
+                CreateFolder(
+                    side=dst,
+                    source=Ref(side, key),
+                    name=folder.name,
+                    parent=parent,
+                    path=tree.path(key),
+                )
+            )
+
+    def _folder_conflict(
+        self, pair: KeyPair, live_side: Side | None, live: Folder | None, cause: str
+    ) -> None:
+        info: dict[Side, FlowMap] = {}
+        for side in SIDES:
+            key = getattr(pair, side)
+            tree = self.trees[side]
+            entry = FlowMap(folder=key)
+            entry["path"] = tree.path(key) if key in tree.folders else "(deleted)"
+            info[side] = entry
+        conflict = Conflict(
+            type="folder",
+            fingerprint=f"folder:{pair.personal}:{pair.group}",
+            personal=info["personal"],
+            group=info["group"],
+            options=("personal", "group"),
+        )
+        conflict.personal["cause"] = cause
+        choice = self.decide(conflict)
+        if choice is None:
+            return
+        if live_side is None:
+            pf = self.trees["personal"].folders[pair.personal]
+            gf = self.trees["group"].folders[pair.group]
+            if choice == "personal":
+                self._update_folder("group", gf, pf, pf.name != gf.name, True)
+            else:
+                self._update_folder("personal", pf, gf, pf.name != gf.name, True)
+            return
+        assert live is not None  # noqa: S101 - set with live_side
+        if choice == live_side:
+            # Create the folder again on the side where it was deleted.
+            self.plan.folders.remove(pair)
+            self.creating[live_side].add(live.key)
+            self.plan.actions.append(
+                CreateFolder(
+                    side=other(live_side),
+                    source=Ref(live_side, live.key),
+                    name=live.name,
+                    parent=self.folder_ref(live_side, live.parent),
+                    path=self.trees[live_side].path(live.key),
+                )
+            )
+        else:
+            self.deleting[live_side].add(live.key)
+            self._delete_folder(live_side, live.key, pair, force=True)
+
+    def _folder_empty_after(self, side: Side, key: str) -> list[Item]:
+        """Return the items that would still be in a folder after the planned item writes."""
+        tree = self.trees[side]
+        subs = tree.descendants(key)
+        if any(sub not in self.deleting[side] for sub in subs):
+            return [Item(key="(subfolder)", version=0, data={})]
+        holders = []
+        for item in tree.items.values():
+            if item.trashed or not item.folders & ({key} | subs):
+                continue
+            if item.key in self.reviewed[side]:
+                continue
+            action = self.updates.get((side, item.key))
+            if (
+                action is not None
+                and action.folders is not None
+                and all(ref.key != key for ref in action.folders)
+            ):
+                continue
+            holders.append(item)
+        return holders
+
+    def _plan_folder_deletions(self) -> None:
+        for pending in sorted(self.pending, key=lambda p: -self.trees[p.side].depth(p.key)):
+            holders = self._folder_empty_after(pending.side, pending.key)
+            if not holders:
+                self._delete_folder(pending.side, pending.key, pending.pair, force=False)
+                continue
+            folder = self.trees[pending.side].folders[pending.key]
+            self.deleting[pending.side].discard(pending.key)
+            self._folder_conflict(
+                pending.pair, pending.side, folder, "a folder to delete is not empty"
+            )
+
+    def _delete_folder(self, side: Side, key: str, pair: KeyPair, force: bool) -> None:
+        tree = self.trees[side]
+        detach = []
+        if force:
+            for item in self._folder_empty_after(side, key):
+                if item.key in tree.items:
+                    detach.append(item.key)
+                    rest = [
+                        Ref(side, k)
+                        for k in item.folders
+                        if k != key and k not in self.deleting[side]
+                    ]
+                    self.set_folders(
+                        side, item, rest or [Ref(side, tree.root)], f'leave folder "{tree.path(key)}"'
+                    )
+        self.plan.actions.append(
+            DeleteFolder(
+                side=side,
+                key=key,
+                version=tree.folders[key].version,
+                path=tree.path(key),
+                detach=detach,
+            )
+        )
+        if pair in self.plan.folders:
+            self.plan.folders.remove(pair)
+
+    def _plan_review_folders(self) -> None:
+        for side in SIDES:
+            tree = self.trees[side]
+            if self.reviewed[side] and tree.review is None:
+                name = self.cfg.review_folder(side)
+                self.plan.actions.append(
+                    CreateFolder(
+                        side=side,
+                        source=None,
+                        name=name,
+                        parent=Ref(side, tree.root),
+                        path=f"{tree.root_name}/{name}",
+                    )
+                )
+
+    # ---- matched items ----
+
+    def _resolve_merge(self, side: Side, key: str) -> str | None:
+        tree = self.trees[side]
+        seen = {key}
+        current = key
+        for _ in range(_MAX_MERGE_CHAIN):
+            kept = tree.replaced_by.get(current)
+            if kept is None or kept in seen:
+                break
+            seen.add(kept)
+            current = kept
+        item = tree.items.get(current)
+        if current != key and item is not None and not item.trashed:
+            return current
+        return None
+
+    def _plan_matched_items(self) -> None:
+        for match in list(self.plan.items):
+            if self._follow_merges(match):
+                continue
+            self._plan_match(match)
+
+    def _follow_merges(self, match: ItemMatch) -> bool:
+        """Replace merged keys and drop removed group duplicates. Return True after a merge."""
+        trees = self.trees
+        merged = False
+        p = trees["personal"].items.get(match.personal)
+        if p is None or p.trashed:
+            kept = self._resolve_merge("personal", match.personal)
+            if kept is not None:
+                self.plan.info.append(f"Personal item {match.personal} merged into {kept}.")
+                match.personal = kept
+                merged = True
+        keys: list[str] = []
+        for gkey in match.group:
+            g = trees["group"].items.get(gkey)
+            if g is None or g.trashed:
+                kept = self._resolve_merge("group", gkey)
+                if kept is not None:
+                    self.plan.info.append(f"Group item {gkey} merged into {kept}.")
+                    gkey = kept
+                    merged = True
+            if gkey not in keys:
+                keys.append(gkey)
+        live = [k for k in keys if self.in_tree(trees["group"].items.get(k))]
+        if len(keys) > 1 and live:
+            for gone in (k for k in keys if k not in live):
+                self.plan.info.append(f"Group duplicate {gone} removed; the match keeps {live[0]}.")
+            keys = live
+        if len(keys) > 1:
+            self.plan.warnings.append(
+                f"Group duplicates {', '.join(keys)} of personal item {match.personal}: "
+                "merge them in Zotero."
+            )
+        match.group = keys
+        return merged
+
+    def _changed(self, side: Side, item: Item, base: ItemSnap) -> bool:
+        fields = self.fields_of(item)
+        fields_differ = any(
+            fields.get(k) != base.fields.get(k)
+            and not (is_empty(fields.get(k)) and is_empty(base.fields.get(k)))
+            for k in set(fields) | set(base.fields)
+        )
+        return (
+            sorted(item.folders) != sorted(base.folders)
+            or fields_differ
+            or prefixed(tag_names(item.data), self._tag_prefix(item)) != base.tags
+            or self._note_hashes(item) != base.notes
+        )
+
+    def _note_hashes(self, item: Item) -> dict[str, str]:
+        return {
+            key: note_hash(note.html, prefixed(tag_names(note.data), self.cfg.note_tag_prefix))
+            for key, note in item.notes.items()
+            if self._shared_note(note)
+        }
+
+    def _plan_match(self, match: ItemMatch) -> None:
+        trees = self.trees
+        p = trees["personal"].items.get(match.personal)
+        g = trees["group"].items.get(match.group[0]) if match.group else None
+        sp = self.snap["personal"].items.get(match.personal)
+        sg = self.snap["group"].items.get(match.group[0]) if match.group else None
+        p_in, g_in = self.in_tree(p), self.in_tree(g)
+        if sp is None or sg is None:
+            if p_in and g_in:
+                assert p is not None and g is not None  # noqa: S101 - in_tree checks
+                self.fresh_pair(match, p, g)
+            return
+        if p_in and g_in:
+            assert p is not None and g is not None  # noqa: S101 - in_tree checks
+            if sp.in_tree and sg.in_tree:
+                self.sync_pair(match, p, g, sp, sg, folders=True)
+            elif sp.in_tree:
+                if self.mirror and not self.same_place(p, g):
+                    refs = self.map_folders("group", g.folders)
+                    self.set_folders("personal", p, refs, "move like the group copy")
+                self.sync_pair(match, p, g, sp, sg, folders=False)
+            elif sg.in_tree:
+                if self.mirror and not self.same_place(p, g):
+                    refs = self.map_folders("personal", p.folders)
+                    self.set_folders("group", g, refs, "back into the tree")
+                self.sync_pair(match, p, g, sp, sg, folders=False)
+            else:
+                self.fresh_pair(match, p, g)
+        elif p_in:
+            assert p is not None  # noqa: S101 - in_tree checks
+            if sg.in_tree:
+                if self._changed("personal", p, sp):
+                    self.delete_vs_change(match, "group", p, g)
+                else:
+                    self.review("personal", p, "removed in the group")
+            else:
+                self.restore("group", match, p)
+        elif g_in:
+            assert g is not None  # noqa: S101 - in_tree checks
+            if sp.in_tree and not self._changed("group", g, sg):
+                for gkey in match.group:
+                    gi = trees["group"].items.get(gkey)
+                    if gi is not None and self.in_tree(gi):
+                        self.review("group", gi, "removed in the personal library")
+            else:
+                self.delete_vs_change(match, "personal", p, g)
+
+    def delete_vs_change(
+        self, match: ItemMatch, removed: Side, p: Item | None, g: Item | None
+    ) -> None:
+        """Handle an item removed on one side and changed (or restored) on the other."""
+        gkey = match.group[0] if match.group else ""
+        conflict = Conflict(
+            type="delete_vs_change",
+            fingerprint=f"delete_vs_change:{match.personal}:{gkey}",
+            personal=self._item_info("personal", p, match.personal),
+            group=self._item_info("group", g, gkey),
+            options=("personal", "group"),
+        )
+        choice = self.decide(conflict)
+        if choice is None:
+            return
+        live_side = other(removed)
+        live = p if live_side == "personal" else g
+        assert live is not None  # noqa: S101 - the live side is in the tree
+        if choice == removed:
+            if live_side == "group":
+                for key in match.group:
+                    gi = self.trees["group"].items.get(key)
+                    if gi is not None and self.in_tree(gi):
+                        self.review("group", gi, "removed in the personal library (choice)")
+            else:
+                self.review("personal", live, "removed in the group (choice)")
+        else:
+            self.restore(removed, match, live)
+
+    def restore(self, side: Side, match: ItemMatch, source: Item) -> None:
+        """Bring the copy on `side` back into the tree, or create it again if it is gone."""
+        tree = self.trees[side]
+        keys = match.group if side == "group" else [match.personal]
+        target = next((tree.items[k] for k in keys if k in tree.items), None)
+        refs = self.map_folders(other(side), source.folders)
+        if target is not None:
+            self.set_folders(side, target, refs, "back into the tree")
+            if target.trashed:
+                self.update(side, target).restore = True
+            p, g = (source, target) if side == "group" else (target, source)
+            sp = self.snap["personal"].items.get(p.key)
+            sg = self.snap["group"].items.get(g.key)
+            self.sync_pair(match, p, g, sp, sg, folders=False)
+            return
+        self.create(side, source, replaces=keys[0] if keys else None)
+
+    def sync_pair(
+        self,
+        match: ItemMatch,
+        p: Item,
+        g: Item,
+        sp: ItemSnap | None,
+        sg: ItemSnap | None,
+        folders: bool,
+    ) -> None:
+        """Apply the changes of each side since the snapshot to the other side."""
+        if self.mirror and folders and sp is not None and sg is not None:
+            p_mov = sorted(p.folders) != sorted(sp.folders)
+            g_mov = sorted(g.folders) != sorted(sg.folders)
+            if p_mov and not g_mov:
+                self.set_folders("group", g, self.map_folders("personal", p.folders), "move")
+            elif g_mov and not p_mov:
+                self.set_folders("personal", p, self.map_folders("group", g.folders), "move")
+            elif p_mov and g_mov and not self.same_place(p, g):
+                self.location_conflict(p, g)
+        self.sync_fields(p, g, sp.fields if sp else None, sg.fields if sg else None)
+        self.sync_tags(p, g, sp.tags if sp else None, sg.tags if sg else None)
+        if p.item_type != "note":
+            self.sync_notes(p, g, sp.notes if sp else None, sg.notes if sg else None)
+
+    def fresh_pair(self, match: ItemMatch, p: Item, g: Item) -> None:
+        """Bring two newly matched items together: no snapshot, so no side wins alone."""
+        if self.mirror and not self.same_place(p, g):
+            self.location_conflict(p, g)
+        self.sync_pair(match, p, g, None, None, folders=False)
+
+    def location_conflict(self, p: Item, g: Item) -> None:
+        """Handle an item in different folders on each side."""
+        conflict = Conflict(
+            type="location",
+            fingerprint=f"location:{p.key}:{g.key}",
+            personal=self._item_info("personal", p, p.key),
+            group=self._item_info("group", g, g.key),
+            options=("personal", "group"),
+        )
+        choice = self.decide(conflict)
+        if choice == "personal":
+            self.set_folders("group", g, self.map_folders("personal", p.folders), "move (choice)")
+        elif choice == "group":
+            self.set_folders("personal", p, self.map_folders("group", g.folders), "move (choice)")
+
+    def _write_field(self, side: Side, item: Item, name: str, value: Any) -> None:  # noqa: ANN401
+        if name == "extra":
+            keep = _citation_key_lines(str(item.data.get("extra") or ""))
+            value = "\n".join([*([value] if value else []), *keep])
+        action = self.update(side, item)
+        action.fields[name] = value
+        action.changes.append(f"set {name}")
+
+    def sync_fields(
+        self,
+        p: Item,
+        g: Item,
+        bp: dict[str, Any] | None,
+        bg: dict[str, Any] | None,
+    ) -> None:
+        """Copy metadata fields by the policy of the config (spec section 7)."""
+        policy = self.cfg.metadata_update
+        fresh = bp is None or bg is None
+        pf, gf = self.fields_of(p), self.fields_of(g)
+        for name in sorted(set(pf) | set(gf)):
+            pv, gv = pf.get(name), gf.get(name)
+            if pv == gv or (is_empty(pv) and is_empty(gv)):
+                continue
+            text = name == "note"  # the text of a standalone note: always a content field
+            if policy == "none" and not text:
+                continue
+            p_ch = bp is None or pv != bp.get(name)
+            g_ch = bg is None or gv != bg.get(name)
+            fill_g = p_ch and not is_empty(pv) and name in g.data and is_empty(gv)
+            fill_p = g_ch and not is_empty(gv) and name in p.data and is_empty(pv)
+            if policy == "fill_empty" and not text or fresh and not text:
+                # fill_empty, and any policy on a new match: copy only into empty fields.
+                if fill_g:
+                    self._write_field("group", g, name, pv)
+                elif fill_p:
+                    self._write_field("personal", p, name, gv)
+            elif fresh:
+                # Note text of a new match: fill an empty side, else ask.
+                if fill_g:
+                    self._write_field("group", g, name, pv)
+                elif fill_p:
+                    self._write_field("personal", p, name, gv)
+                else:
+                    self._content_conflict(p, g, name, pv, gv)
+            elif p_ch and not g_ch and name in g.data:
+                self._write_field("group", g, name, pv)
+            elif g_ch and not p_ch and name in p.data:
+                self._write_field("personal", p, name, gv)
+            elif p_ch and g_ch:
+                self._content_conflict(p, g, name, pv, gv)
+
+    def _content_conflict(self, p: Item, g: Item, name: str, pv: Any, gv: Any) -> None:  # noqa: ANN401
+        def show(value: Any) -> str:  # noqa: ANN401
+            text = plain(value, 80) if isinstance(value, str) else str(value)
+            return text
+
+        conflict = Conflict(
+            type="content",
+            fingerprint=f"content:{p.key}:{g.key}:{name}",
+            personal=FlowMap(item=p.key, title=p.title, field=name, value=show(pv)),
+            group=FlowMap(item=g.key, field=name, value=show(gv)),
+            options=("personal", "group"),
+        )
+        choice = self.decide(conflict)
+        if choice == "personal" and name in g.data:
+            self._write_field("group", g, name, pv)
+        elif choice == "group" and name in p.data:
+            self._write_field("personal", p, name, gv)
+
+    def sync_tags(self, p: Item, g: Item, bp: list[str] | None, bg: list[str] | None) -> None:
+        """Add and remove prefixed tags on both sides (a three-way merge of sets)."""
+        prefix = self._tag_prefix(p)
+        pt = set(prefixed(tag_names(p.data), prefix))
+        gt = set(prefixed(tag_names(g.data), prefix))
+        if bp is None or bg is None:
+            want_p = want_g = pt | gt
+        else:
+            add_p, rem_p = pt - set(bp), set(bp) - pt
+            add_g, rem_g = gt - set(bg), set(bg) - gt
+            want_p = (pt | add_g) - rem_g
+            want_g = (gt | add_p) - rem_p
+        targets: list[tuple[Side, Item, set[str], set[str]]] = [
+            ("personal", p, pt, want_p),
+            ("group", g, gt, want_g),
+        ]
+        for side, item, now, want in targets:
+            if want != now:
+                action = self.update(side, item)
+                action.tags = merge_tags(item.data, sorted(want), prefix)
+                added, removed = sorted(want - now), sorted(now - want)
+                action.changes.append(
+                    "tags" + (f" +{added}" if added else "") + (f" -{removed}" if removed else "")
+                )
+
+    # ---- notes ----
+
+    def _note_pair(self, side: Side, key: str) -> KeyPair | None:
+        for pair in self.plan.notes:
+            if getattr(pair, side) == key:
+                return pair
+        return None
+
+    def _note_data(self, note: Note, parent: str | None = None) -> dict[str, Any]:
+        tags = prefixed(tag_names(note.data), self.cfg.note_tag_prefix)
+        data: dict[str, Any] = {
+            "itemType": "note",
+            "note": note.html,
+            "tags": [{"tag": t} for t in tags],
+        }
+        if parent is not None:
+            data["parentItem"] = parent
+        return data
+
+    def sync_notes(
+        self,
+        p: Item,
+        g: Item,
+        bp: dict[str, str] | None,
+        bg: dict[str, str] | None,
+    ) -> None:
+        """Create, update and remove the shared child notes of a matched item."""
+        notes: dict[Side, dict[str, Note]] = {
+            "personal": {k: n for k, n in p.notes.items() if self._shared_note(n)},
+            "group": {k: n for k, n in g.notes.items() if self._shared_note(n)},
+        }
+        items: dict[Side, Item] = {"personal": p, "group": g}
+        hashes = {"personal": self._note_hashes(p), "group": self._note_hashes(g)}
+        bases = {"personal": bp or {}, "group": bg or {}}
+        known = set(bases["personal"]) | set(p.notes)
+        handled: set[str] = set()  # notes of a pair: never created again as new notes
+        for pair in [pr for pr in self.plan.notes if pr.personal in known]:
+            handled |= {pair.personal, pair.group}
+            p_note = notes["personal"].get(pair.personal)
+            g_note = notes["group"].get(pair.group)
+            if p_note is None and g_note is None:
+                self.plan.notes.remove(pair)
+                continue
+            if p_note is not None and g_note is not None:
+                ph, gh = hashes["personal"][p_note.key], hashes["group"][g_note.key]
+                if ph == gh:
+                    continue
+                p_ch = bp is None or ph != bases["personal"].get(p_note.key)
+                g_ch = bg is None or gh != bases["group"].get(g_note.key)
+                if p_ch and not g_ch:
+                    self._update_note("group", g_note, p_note)
+                elif g_ch and not p_ch:
+                    self._update_note("personal", p_note, g_note)
+                else:
+                    self._note_conflict(pair, p_note, g_note)
+                continue
+            live_side: Side = "personal" if p_note is not None else "group"
+            live = p_note if p_note is not None else g_note
+            assert live is not None  # noqa: S101 - one of the two exists
+            gone_side = other(live_side)
+            gone_key = getattr(pair, gone_side)
+            gone_base = bases[gone_side].get(gone_key)
+            live_changed = hashes[live_side][live.key] != bases[live_side].get(live.key)
+            if gone_base is None or live_changed:
+                self._note_conflict(pair, p_note, g_note)
+            else:
+                self.plan.actions.append(
+                    TrashNote(
+                        side=live_side, key=live.key, version=live.version, title=plain(live.html)
+                    )
+                )
+                self.plan.notes.remove(pair)
+        for side in SIDES:
+            for key, note in notes[side].items():
+                if key not in handled and self._note_pair(side, key) is None:
+                    self._create_note(other(side), note, items[side])
+
+    def _update_note(self, side: Side, target: Note, source: Note) -> None:
+        wanted = prefixed(tag_names(source.data), self.cfg.note_tag_prefix)
+        self.plan.actions.append(
+            UpdateNote(
+                side=side,
+                key=target.key,
+                version=target.version,
+                data={
+                    "note": source.html,
+                    "tags": merge_tags(target.data, wanted, self.cfg.note_tag_prefix),
+                },
+                title=plain(source.html),
+            )
+        )
+
+    def _create_note(self, side: Side, note: Note, parent: Item) -> None:
+        src = other(side)
+        self.plan.actions.append(
+            CreateNote(
+                side=side,
+                source=Ref(src, note.key),
+                parent=Ref(src, parent.key),
+                data=self._note_data(note),
+                title=plain(note.html),
+            )
+        )
+
+    def _note_conflict(self, pair: KeyPair, p_note: Note | None, g_note: Note | None) -> None:
+        def info(key: str, note: Note | None) -> FlowMap:
+            entry = FlowMap(note=key)
+            entry["text"] = plain(note.html, 80) if note is not None else "(removed)"
+            return entry
+
+        conflict = Conflict(
+            type="content",
+            fingerprint=f"content:{pair.personal}:{pair.group}:note",
+            personal=info(pair.personal, p_note),
+            group=info(pair.group, g_note),
+            options=("personal", "group"),
+        )
+        choice = self.decide(conflict)
+        if choice is None:
+            return
+        winner, loser = (p_note, g_note) if choice == "personal" else (g_note, p_note)
+        loser_side: Side = "group" if choice == "personal" else "personal"
+        if winner is not None and loser is not None:
+            self._update_note(loser_side, loser, winner)
+        elif winner is None and loser is not None:
+            self.plan.actions.append(
+                TrashNote(
+                    side=loser_side, key=loser.key, version=loser.version, title=plain(loser.html)
+                )
+            )
+            self.plan.notes.remove(pair)
+        elif winner is not None:
+            self.plan.notes.remove(pair)
+            parent_tree = self.trees[other(loser_side)]
+            parent = next((i for i in parent_tree.items.values() if winner.key in i.notes), None)
+            if parent is not None:
+                self._create_note(loser_side, winner, parent)
+
+    # ---- unmatched items ----
+
+    def _plan_unmatched_items(self) -> None:
+        trees = self.trees
+        matched_p = {m.personal for m in self.plan.items}
+        matched_g = {k for m in self.plan.items for k in m.group}
+        matched: dict[Side, set[str]] = {"personal": matched_p, "group": matched_g}
+        free: dict[Side, dict[str, Identifiers]] = {
+            side: {
+                k: Identifiers.of(i.data)
+                for k, i in trees[side].items.items()
+                if k not in matched[side] and self.in_tree(i)
+            }
+            for side in SIDES
+        }
+        known_p = {
+            m.personal: Identifiers.of(trees["personal"].items[m.personal].data)
+            for m in self.plan.items
+            if m.personal in trees["personal"].items
+        }
+        known_g = {
+            k: Identifiers.of(trees["group"].items[k].data)
+            for k in matched_g
+            if k in trees["group"].items
+        }
+        result = match_items(free["personal"], free["group"], known_p, known_g)
+
+        for pkey, gkeys in result.pairs:
+            match = ItemMatch(pkey, list(gkeys))
+            self.plan.items.append(match)
+            self.plan.info.append(f"Personal item {pkey} matched with group item {', '.join(gkeys)}.")
+            if len(gkeys) > 1:
+                self.plan.warnings.append(
+                    f"Group duplicates {', '.join(gkeys)} of personal item {pkey}: "
+                    "merge them in Zotero."
+                )
+            self.fresh_pair(match, trees["personal"].items[pkey], trees["group"].items[gkeys[0]])
+        for pkey, gkey in result.group_duplicates:
+            for match in self.plan.items:
+                if match.personal == pkey and gkey not in match.group:
+                    match.group.append(gkey)
+                    self.plan.warnings.append(
+                        f"Group item {gkey} is a duplicate of group item {match.group[0]} "
+                        f"(personal item {pkey}): no new item created. Merge them in Zotero."
+                    )
+        for pkey, twin in result.personal_duplicates:
+            self.plan.warnings.append(
+                f'Personal item {pkey} "{trees["personal"].items[pkey].title}" has the same '
+                f"identifier as {twin}: not pushed. Merge the duplicates in Zotero."
+            )
+        held: dict[Side, set[str]] = {"personal": set(), "group": set()}
+        different: dict[Side, set[str]] = {"personal": set(), "group": set()}
+        for pkey, gkey in result.identity:
+            p, g = trees["personal"].items[pkey], trees["group"].items[gkey]
+            conflict = Conflict(
+                type="identity",
+                fingerprint=f"identity:{pkey}:{gkey}",
+                personal=FlowMap(item=pkey, title=p.title, url=str(p.data.get("url") or "")),
+                group=FlowMap(item=gkey, title=g.title, url=str(g.data.get("url") or "")),
+                options=("same", "different"),
+            )
+            choice = self.decide(conflict)
+            if choice == "same" and pkey not in held["personal"] and gkey not in held["group"]:
+                match = ItemMatch(pkey, [gkey])
+                self.plan.items.append(match)
+                self.fresh_pair(match, p, g)
+                held["personal"].add(pkey)
+                held["group"].add(gkey)
+            elif choice == "different":
+                different["personal"].add(pkey)
+                different["group"].add(gkey)
+            else:
+                held["personal"].add(pkey)
+                held["group"].add(gkey)
+        for side in SIDES:
+            for key in sorted(different[side] - held[side]):
+                self.create(other(side), trees[side].items[key])
+        for pkey in result.new_personal:
+            self.create("group", trees["personal"].items[pkey])
+        for gkey in result.new_group:
+            self.create("personal", trees["group"].items[gkey])
+
+    def new_item_data(self, source: Item) -> dict[str, Any]:
+        """Return the data of a new copy: no key, no citation key, prefixed tags only."""
+        data = {k: v for k, v in source.data.items() if k not in _NOT_COPIED}
+        if "citationKey" in data:
+            data["citationKey"] = ""
+        if "extra" in data:
+            data["extra"] = strip_citation_key(str(data["extra"] or ""))
+        tags = prefixed(tag_names(source.data), self._tag_prefix(source))
+        data["tags"] = [{"tag": t} for t in tags]
+        return data
+
+    def create(self, side: Side, source: Item, replaces: str | None = None) -> None:
+        """Plan a new copy of an item on `side`, with its shared notes and, to the group, PDFs."""
+        src = other(side)
+        refs = self.map_folders(src, source.folders)
+        where = ", ".join(
+            self.trees[r.side].path(r.key) + (" (new)" if r.side == src else "") for r in refs
+        )
+        self.plan.actions.append(
+            CreateItem(
+                side=side,
+                source=Ref(src, source.key),
+                data=self.new_item_data(source),
+                folders=refs,
+                replaces=replaces,
+                title=source.title,
+                where=where,
+            )
+        )
+        if source.item_type == "note":
+            return
+        for note in source.notes.values():
+            if self._shared_note(note):
+                self._create_note(side, note, source)
+        if side == "group" and self.cfg.attachments_push == "stripped_pdf_on_create":
+            for att in source.attachments:
+                if att.is_pdf_file:
+                    filename = str(att.data.get("filename") or "") or f"{att.key}.pdf"
+                    self.plan.actions.append(
+                        UploadPdf(
+                            side="group",
+                            parent=Ref("personal", source.key),
+                            attachment=att.key,
+                            title=str(att.data.get("title") or filename),
+                            filename=filename,
+                        )
+                    )
+
+
+def build_snapshot(cfg: Config, state: State, trees: dict[Side, Tree]) -> dict[str, SideSnap]:
+    """Return the snapshot of both trees for the matched items and all tree folders."""
+    planner = Planner(cfg, state, trees["personal"], trees["group"])
+    result: dict[str, SideSnap] = {}
+    for side in SIDES:
+        tree = trees[side]
+        snap = SideSnap()
+        keys = (
+            [m.personal for m in state.items]
+            if side == "personal"
+            else [k for m in state.items for k in m.group]
+        )
+        for key in keys:
+            item = tree.items.get(key)
+            if item is None:
+                continue
+            snap.items[key] = ItemSnap(
+                version=item.version,
+                in_tree=planner.in_tree(item),
+                trashed=item.trashed,
+                folders=sorted(item.folders),
+                fields=planner.fields_of(item),
+                tags=prefixed(tag_names(item.data), planner._tag_prefix(item)),
+                notes=planner._note_hashes(item),
+            )
+        for key, folder in tree.folders.items():
+            snap.folders[key] = FolderSnap(
+                name=folder.name, parent=folder.parent, version=folder.version
+            )
+        result[side] = snap
+    return result
+
+
+def actions_by_side(actions: list[Action]) -> dict[str, dict[str, int]]:
+    """Count the actions of each kind for each target side."""
+    counts: dict[str, dict[str, int]] = {"personal": {}, "group": {}}
+    for action in actions:
+        counts[action.side][action.verb] = counts[action.side].get(action.verb, 0) + 1
+    return counts
+
+
+__all__ = ["GROUP_ROOT", "Planner", "actions_by_side", "build_snapshot"]

@@ -1,0 +1,162 @@
+"""Unit tests: identifiers, matching, config, conflicts file, PDF, logs, state."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import make_pdf
+from zotpair import config, conflicts, logs
+from zotpair.errors import ConfigError
+from zotpair.identifiers import Identifiers, compare, norm_doi, norm_isbns, norm_url
+from zotpair.matching import match_items
+from zotpair.model import strip_citation_key
+from zotpair.pdf import count_annotations, strip_annotations
+from zotpair.state import ConflictRecord, ItemMatch, Session, State
+
+
+def ids(**data: object) -> Identifiers:
+    return Identifiers.of(dict(data))
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("10.1/ABC", "10.1/abc"),
+        ("https://doi.org/10.1/ABC", "10.1/abc"),
+        ("doi: 10.1/x", "10.1/x"),
+        ("not a doi", None),
+        ("", None),
+    ],
+)
+def test_norm_doi(raw: str, expected: str | None) -> None:
+    assert norm_doi(raw) == expected
+
+
+def test_norm_url() -> None:
+    assert norm_url("HTTPS://Example.ORG/a/?utm_source=x&b=1#frag") == "https://example.org/a?b=1"
+    assert norm_url("https://github.com/org/repo?tab=readme-ov-file") == "https://github.com/org/repo"
+    assert norm_url("https://other.org/r?tab=x") == "https://other.org/r?tab=x"
+    assert norm_url("no scheme") is None
+
+
+def test_isbn_10_to_13() -> None:
+    assert norm_isbns("0-306-40615-2") == {"9780306406157"}
+    assert norm_isbns("978-0-306-40615-7, 0306406152") == {"9780306406157"}
+
+
+def test_identifier_order() -> None:
+    preprint = ids(DOI="10.1101/1", title="T", date="2024", creators=[{"lastName": "A"}])
+    published = ids(DOI="10.1038/2", title="T", date="2024", creators=[{"lastName": "A"}])
+    assert compare(preprint, published) == "different"
+    assert compare(ids(url="https://a.org/x"), ids(url="https://a.org/x/")) == "match"
+    arxiv_url = ids(url="https://arxiv.org/abs/2101.00001v2")
+    arxiv_extra = ids(extra="arXiv: 2101.00001", url="https://x.org/y")
+    assert compare(arxiv_url, arxiv_extra) == "match"
+    assert compare(ids(extra="PMID: 12"), ids(PMID="12")) == "match"
+    same_title = ids(title="A Title!", date="2020-01-01", creators=[{"lastName": "Doe"}])
+    assert (
+        compare(same_title, ids(title="a title", date="2020", creators=[{"lastName": "DOE"}]))
+        == "maybe"
+    )
+    assert compare(ids(title="A"), ids(title="B")) == "none"
+
+
+def test_matching_duplicates() -> None:
+    result = match_items(
+        personal={"P1": ids(DOI="10.1/a"), "P2": ids(DOI="10.1/a"), "P3": ids(DOI="10.1/c")},
+        group={"G1": ids(DOI="10.1/a"), "G2": ids(DOI="10.1/A"), "G9": ids(DOI="10.1/z")},
+        matched_personal={"P0": ids(DOI="10.1/z")},
+        matched_group={},
+    )
+    assert result.pairs == [("P1", ["G1", "G2"])]
+    assert result.personal_duplicates == [("P2", "G1")]
+    assert result.new_personal == ["P3"]
+    assert result.group_duplicates == [("P0", "G9")]
+
+
+def test_strip_citation_key() -> None:
+    assert strip_citation_key("a: 1\nCitation Key: x\nb: 2") == "a: 1\nb: 2"
+    assert strip_citation_key("citation key: x") == ""
+
+
+def test_config_defaults_and_errors(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(config.render("ABCDEFGH", "x", 5, "g"))
+    cfg = config.load(path)
+    assert cfg.metadata_update == "fill_empty" and cfg.item_types is None and cfg.group_id == 5
+    path.write_text("personal: {collection: A}\ngroup: {id: 1}\nfolder: mirror\n")
+    with pytest.raises(ConfigError, match='"folder"'):
+        config.load(path)
+    path.write_text("personal: {collection: A}\ngroup: {id: 1}\nmetadata_update: always\n")
+    with pytest.raises(ConfigError, match="metadata_update"):
+        config.load(path)
+    path.write_text("personal: {collection: A}\ngroup: {id: yes}\n")
+    with pytest.raises(ConfigError, match="group.id"):
+        config.load(path)
+    path.write_text("personal: {collection: A}\n")
+    with pytest.raises(ConfigError, match="group.id"):
+        config.load(path)
+    path.write_text("personal: {collection: A}\ngroup: {id: 1}\nitem_types: [book, preprint]\n")
+    assert config.load(path).item_types == ("book", "preprint")
+
+
+def test_conflicts_file_validation(tmp_path: Path) -> None:
+    session = Session(
+        id="S1",
+        conflicts_file="c.yaml",
+        conflicts=[ConflictRecord(1, "location", "location:A:B")],
+    )
+    path = tmp_path / "c.yaml"
+    path.write_text("conflicts:\n  - id: 1\n    options: [personal, group]\n    choice: group\n")
+    assert conflicts.read(path, session).by_fingerprint == {"location:A:B": "group"}
+    path.write_text("conflicts:\n  - id: 1\n    options: [personal, group]\n    choice: null\n")
+    assert len(conflicts.read(path, session).open_entries) == 1
+    path.write_text("conflicts:\n  - id: 2\n    options: [a]\n    choice: a\n")
+    with pytest.raises(ConfigError, match="not a conflict"):
+        conflicts.read(path, session)
+    path.write_text("conflicts: []\n")
+    with pytest.raises(ConfigError, match="missing"):
+        conflicts.read(path, session)
+    path.write_text("conflicts: [\n")
+    with pytest.raises(ConfigError, match="YAML syntax"):
+        conflicts.read(path, session)
+
+
+def test_pdf_strip_keeps_links(tmp_path: Path) -> None:
+    source = make_pdf(tmp_path / "s.pdf", ("/Link", "/Highlight", "/Ink", "/Widget"))
+    before = source.read_bytes()
+    target = tmp_path / "t.pdf"
+    assert strip_annotations(source, target) == 3
+    assert count_annotations(target) == 0
+    assert b"/Link" in target.read_bytes()
+    assert source.read_bytes() == before
+    plain = make_pdf(tmp_path / "p.pdf", ())
+    assert strip_annotations(plain, tmp_path / "p2.pdf") == 0
+
+
+def test_logs_prune_keeps_open_session(tmp_path: Path) -> None:
+    for n in range(5):
+        logs.RunLog(tmp_path, f"2026-01-0{n + 1}T000000", 1).event("run_start")
+    removed = logs.prune(tmp_path, keep=2, protect="2026-01-01T000000")
+    assert sorted(p.stem for p in tmp_path.glob("*.jsonl")) == [
+        "2026-01-01T000000",
+        "2026-01-04T000000",
+        "2026-01-05T000000",
+    ]
+    assert len(removed) == 2
+    with pytest.raises(ValueError, match="unknown"):
+        logs.RunLog(tmp_path, "x", 1).event("nope")
+
+
+def test_state_round_trip(tmp_path: Path) -> None:
+    state = State(zotero_server_id="S", items=[ItemMatch("A", ["B", "C"])])
+    path = tmp_path / "state.json"
+    state.save(path)
+    assert (path.stat().st_mode & 0o777) == 0o600
+    again = State.load(path)
+    assert again.items == state.items and again.zotero_server_id == "S"
+    path.write_text('{"schema": 99}')
+    with pytest.raises(ConfigError, match="not valid"):
+        State.load(path)

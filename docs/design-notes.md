@@ -1,0 +1,58 @@
+# Design notes
+
+Decisions that the code makes, with their reasons.
+The user-facing rules are in `README.md`.
+
+## Model
+
+- A **tree** is the paired collection and its subfolders on one side;
+  the review folder is not part of it.
+- An item can be in several folders. zotpair syncs the set of tree folders of an item,
+  and never touches its collections outside the tree.
+- Matches are stored in `state.json`: items
+  (one personal key, one or more group keys), folders, and shared child notes.
+  Notes have no identifier, so a note match is the only link between a note and its copy.
+- The snapshot holds, for each matched item and side: version, in-tree flag, tree folders,
+  compared fields, prefixed tags, and a hash of each shared note.
+
+## Changes and conflicts
+
+- A change is a difference from the snapshot, not from the other side.
+  Both sides changed to the same value is not a conflict.
+  This also makes a run after a crash safe: writes that Zotero accepted look like equal changes.
+- Prefixed tags merge as sets: additions and removals of both sides apply.
+  They never conflict.
+- A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,
+  notes cross both ways, and different folders are a `location` conflict.
+- After a merge (`dc:replaces`),
+  zotpair replaces the key in the match and plans nothing for that item in that run.
+- The text of a standalone note is a content field, whatever `metadata_update` says.
+- A shared note that loses its tag, or goes to the trash,
+  sends its copy to the trash. zotpair moves notes to the trash, and never deletes them.
+
+## Matching
+
+- Identifiers are compared in this order: DOI, URL, ISBN, arXiv ID, PMID.
+  The first kind that both items have decides.
+- A different DOI, ISBN, arXiv ID or PMID means two documents.
+  A different URL does not stop the comparison: the same paper has many URLs.
+- A personal item with the same identifier as an item
+  that already has a match is a personal duplicate: zotpair warns and does not push it.
+- A group item with the same identifier as a matched item joins that match as a group duplicate.
+
+## Conflicts file and sessions
+
+- Each conflict has a fingerprint: its type and the keys of the objects.
+  A choice applies in a later run only if a conflict with the same fingerprint exists.
+- When a choice leads to a new conflict, the new file holds the earlier choices, already set,
+  and the new entries.
+  No choice is lost, because nothing was applied.
+- A dry run with conflicts prints them and exits with 2, without writing the conflicts file.
+
+## Writes
+
+- Updates of one item (fields, folders, tags, restore) go in one write.
+- Updates carry the version of each object; a changed object fails with 412, and the run stops.
+- Uploads use `If-None-Match: *`, as the upload flow requires.
+- The applier saves `state.json` after each batch.
+- Log pruning never deletes the log of the open session.

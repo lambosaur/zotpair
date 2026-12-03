@@ -1,0 +1,52 @@
+# Development environment. Users do not need pixi: see README.md, Installation.
+[workspace]
+name = "zotpair"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+
+[dependencies]
+# Run-time dependencies. pyproject.toml lists the same packages for uv, pipx and pip.
+click = ">=8.1"
+httpx = ">=0.27"
+keyring = ">=25"
+pikepdf = ">=9"
+pyyaml = ">=6"
+
+# Tools that change file content, and the editor servers, are pinned exactly.
+pre-commit-hooks = "==6.0.0"
+rumdl = "==0.3.2"
+ruff = "==0.17.4"
+taplo = "==0.10.0"
+typos = "==1.52.0"
+typos-lsp = "==0.1.58"
+
+# Other development tools
+actionlint = "==1.7.12"
+mypy = "*"
+pre-commit = "*"
+pytest = "*"
+shellcheck = "*"
+types-pyyaml = "*"
+yamllint = "*"
+
+[pypi-dependencies]
+zotpair = { path = ".", editable = true }
+
+# The default environment uses the oldest supported Python, so that newer syntax fails the checks.
+[feature.py311.dependencies]
+python = "3.11.*"
+
+[feature.py313.dependencies]
+python = "3.13.*"
+
+[environments]
+default = ["py311"]
+py313 = ["py313"]
+
+[tasks]
+setup-hooks = "pre-commit install"
+hooks = "pre-commit run --all-files"
+format = { depends-on = ["hooks"] }
+types = "mypy"
+test = "pytest"
+check = { depends-on = ["hooks", "types", "test"] }

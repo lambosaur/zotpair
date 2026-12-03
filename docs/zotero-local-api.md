@@ -1,0 +1,47 @@
+# The Zotero local API, as zotpair uses it
+
+Base address: `http://localhost:23119/api/`.
+Source: the [Zotero local API documentation](https://www.zotero.org/support/dev/web_api/v3/local_api),
+and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
+
+## Checked on Zotero 10.0.9
+
+| Fact                                                                                                                                    | How checked             |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `GET /api/` answers with headers `Zotero-Server-ID`, `X-Zotero-Version`, `Zotero-API-Version: 3`.                                       | Request                 |
+| `GET users/0/groups` lists the groups with `id` and `data.name`.                                                                        | Request                 |
+| `collections/<key>/items?includeTrashed=1` returns the items of the collection, their child items, and trashed items.                   | Request                 |
+| A trashed item has `data.deleted: true` and keeps its `collections`.                                                                    | Request                 |
+| There is no `deleted` endpoint (`users/0/deleted` returns 404). zotpair compares key lists instead.                                     | Request                 |
+| A merge keeps `dc:replaces: [<URI of the trashed item>]` on the **kept** item. The trashed item has no relation (no `dc:isReplacedBy`). | Request on a real merge |
+| The native citation key field is `citationKey`. Some items still have a `Citation Key:` line in `Extra`.                                | Request                 |
+| `PMID` and `PMCID` are native fields of journal articles.                                                                               | Request                 |
+| A PDF file attachment has `linkMode: imported_url` or `imported_file`; `items/<key>/file/view/url` returns its `file://` URL.           | Request                 |
+| There is no `collections/trash` endpoint (404).                                                                                         | Request                 |
+
+## From the documentation, not yet checked with a write
+
+| Fact                                                                                                                                                                                                                                              | Used in     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Writes need Zotero 10 or later, the header `Zotero-Server-ID` (else 428) and `Zotero-API-Key` (else 401).                                                                                                                                         | `api.py`    |
+| `POST local/authorize` with `{"appName": ...}` shows Allow / Always Allow / Deny. The answer is `{"key", "remember"}`; `remember` is true only for Always Allow. Deny: 403. More than 5 requests a minute: 429.                                   | `auth.py`   |
+| A key without `remember` is used up by its first write.                                                                                                                                                                                           | `auth.py`   |
+| Local versions count transactions of the local database; they differ from zotero.org versions.                                                                                                                                                    | `engine.py` |
+| `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                                                       | `apply.py`  |
+| File upload: `POST <prefix>/items/<key>/file` (md5, filename, filesize, mtime) with `If-None-Match: *`; upload to the returned `/api/local/uploads/<key>`; `POST` again with `upload=<key>`. Only `imported_file` and `imported_url` attachments. | `api.py`    |
+
+## Open points
+
+Check each point with a write to a test group before the first real sync.
+
+- [ ] Multi-object `POST` of partial objects with `key` and `version` updates them
+      (PATCH semantics), as on the web API.
+- [ ] A failed precondition of one object comes back in `failed` with code 412.
+- [ ] `"deleted": 0` restores an item from the trash.
+- [ ] An attachment item created in a group, then its file upload,
+      reaches the group storage after Zotero syncs.
+- [ ] The answer when you have no file-edit right in the group
+      (group permissions are not in the local metadata).
+- [ ] A trashed collection: does it disappear from `collections`, or does it carry `deleted: true`?
+- [ ] Zotero 10 accepts an empty `citationKey` on a new item.
+- [ ] `keyring` on a headless Linux session and in a cron job (no session bus).

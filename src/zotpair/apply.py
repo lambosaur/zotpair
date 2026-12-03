@@ -1,0 +1,371 @@
+"""Apply a plan through the local API, in the order of spec section 6.4.
+
+Each write passes the write guard first. `state.json` is saved after each batch, so a crash or a
+412 response keeps the matches of the batches that Zotero accepted.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, TypeVar
+
+from zotpair.api import BATCH, Library, LocalApi, write_token
+from zotpair.errors import ApiError
+from zotpair.guard import WriteGuard
+from zotpair.logs import RunLog
+from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
+from zotpair.pdf import strip_annotations
+from zotpair.plan import (
+    Action,
+    CreateFolder,
+    CreateItem,
+    CreateNote,
+    DeleteFolder,
+    Plan,
+    Ref,
+    ReviewItem,
+    TrashNote,
+    UpdateFolder,
+    UpdateItem,
+    UpdateNote,
+    UploadPdf,
+)
+from zotpair.state import ItemMatch, KeyPair, State
+
+A = TypeVar("A", bound=Action)
+T = TypeVar("T")
+
+
+def _chunks(seq: Sequence[T], size: int = BATCH) -> list[Sequence[T]]:
+    return [seq[i : i + size] for i in range(0, len(seq), size)]
+
+
+class Applier:
+    """Write the actions of a plan. Create one applier for each run."""
+
+    def __init__(
+        self,
+        api: LocalApi,
+        libraries: dict[Side, Library],
+        trees: dict[Side, Tree],
+        plan: Plan,
+        state: State,
+        guard: WriteGuard,
+        log: RunLog,
+        save: Callable[[], None],
+        warn: Callable[[str], None],
+    ) -> None:
+        self.api = api
+        self.libs = libraries
+        self.trees = trees
+        self.plan = plan
+        self.state = state
+        self.guard = guard
+        self.log = log
+        self.save = save
+        self.warn = warn
+        self.review: dict[Side, str | None] = {s: trees[s].review for s in SIDES}
+        self.written = 0
+
+    # ---- resolution of references ----
+
+    def _counterpart(self, side: Side, key: str) -> str:
+        if key == self.trees[side].root:
+            return self.trees[other(side)].root
+        for pair in self.state.folders:
+            if getattr(pair, side) == key:
+                return str(getattr(pair, other(side)))
+        raise ApiError(f"No {other(side)} folder matches {side} folder {key}.")
+
+    def folder_key(self, ref: Ref, side: Side) -> str | None:
+        """Return the key of a folder on `side`. None is the group library root."""
+        key = ref.key if ref.side == side else self._counterpart(ref.side, ref.key)
+        return None if key == GROUP_ROOT else key
+
+    def item_key(self, ref: Ref, side: Side) -> str:
+        """Return the key of an item on `side`."""
+        if ref.side == side:
+            return ref.key
+        for match in self.state.items:
+            if ref.side == "personal" and match.personal == ref.key and match.group:
+                return match.group[0]
+            if ref.side == "group" and ref.key in match.group:
+                return match.personal
+        raise ApiError(f"No {side} item matches {ref.side} item {ref.key}.")
+
+    def _collections(self, side: Side, refs: list[Ref], keep: list[str]) -> list[str]:
+        keys = [k for k in (self.folder_key(r, side) for r in refs) if k is not None]
+        return list(dict.fromkeys([*keep, *keys]))
+
+    def _old_collections(self, side: Side, key: str) -> list[str]:
+        item = self.trees[side].items.get(key)
+        return list(item.data.get("collections") or []) if item else []
+
+    # ---- writes ----
+
+    def _post(
+        self, side: Side, kind: str, objects: list[dict[str, Any]], create: bool
+    ) -> dict[int, dict[str, Any]]:
+        lib = self.libs[side]
+        self.guard.library(side, lib)
+        result = self.api.post_objects(lib, kind, objects, write_token() if create else None)
+        self.written += len(objects)
+        return result.successful
+
+    def _logged(self, side: Side, action: str, **fields: Any) -> None:  # noqa: ANN401
+        self.log.event("write", side=side, action=action, **fields)
+
+    def run(self) -> int:
+        """Apply all actions. Return the number of written objects."""
+        self.state.items = self.plan.items
+        self.state.folders = self.plan.folders
+        self.state.notes = self.plan.notes
+        self.save()
+        actions = self.plan.ordered()
+
+        def of(kind: type[A]) -> list[A]:
+            return [a for a in actions if isinstance(a, kind)]
+
+        self._create_folders(of(CreateFolder))
+        self._update_folders(of(UpdateFolder))
+        self._create_items(of(CreateItem))
+        self._update_items(of(UpdateItem))
+        self._notes(of(CreateNote), of(UpdateNote), of(TrashNote))
+        self._uploads(of(UploadPdf))
+        self._reviews(of(ReviewItem))
+        self._delete_folders(of(DeleteFolder))
+        return self.written
+
+    def _create_folders(self, creates: list[CreateFolder]) -> None:
+        pending = list(creates)
+        while pending:
+            ready: list[tuple[CreateFolder, str | None]] = []
+            for action in pending:
+                try:
+                    parent = self.folder_key(action.parent, action.side) if action.parent else None
+                except ApiError:
+                    continue
+                ready.append((action, parent))
+            if not ready:
+                raise ApiError("Folder parents cannot be resolved. Run `zotpair sync` again.")
+            for side in SIDES:
+                batch = [(a, p) for a, p in ready if a.side == side]
+                for chunk in _chunks(batch):
+                    for action, parent in chunk:
+                        self.guard.folder(side, parent, f'create folder "{action.path}"')
+                    objects: list[dict[str, Any]] = [
+                        {"name": a.name, "parentCollection": p or False} for a, p in chunk
+                    ]
+                    done = self._post(side, "collections", objects, create=True)
+                    for index, (action, _) in enumerate(chunk):
+                        key = str(done[index]["key"])
+                        self.guard.created_folder(side, key)
+                        if action.source is None:
+                            self.review[side] = key
+                        elif side == "group":
+                            self.state.folders.append(KeyPair(action.source.key, key))
+                        else:
+                            self.state.folders.append(KeyPair(key, action.source.key))
+                        self._logged(side, "create_folder", folder=key, path=action.path)
+                    self.save()
+            done_actions = {id(a) for a, _ in ready}
+            pending = [a for a in pending if id(a) not in done_actions]
+
+    def _update_folders(self, updates: list[UpdateFolder]) -> None:
+        for side in SIDES:
+            for chunk in _chunks([a for a in updates if a.side == side]):
+                objects = []
+                for action in chunk:
+                    self.guard.folder(side, action.key, f'update folder "{action.path}"')
+                    obj: dict[str, Any] = {"key": action.key, "version": action.version}
+                    if action.name is not None:
+                        obj["name"] = action.name
+                    if action.parent is not None:
+                        parent = self.folder_key(action.parent, side)
+                        self.guard.folder(side, parent, f'move folder "{action.path}"')
+                        obj["parentCollection"] = parent or False
+                    objects.append(obj)
+                self._post(side, "collections", objects, create=False)
+                for action in chunk:
+                    self._logged(side, "update_folder", folder=action.key, to=action.to)
+                self.save()
+
+    def _record_created_item(self, action: CreateItem, key: str) -> None:
+        assert action.source is not None  # noqa: S101 - set by the planner
+        source = action.source.key
+        if action.side == "group":
+            for match in self.state.items:
+                if match.personal == source:
+                    match.group = [key, *(k for k in match.group if k != action.replaces)]
+                    return
+            self.state.items.append(ItemMatch(source, [key]))
+        else:
+            for match in self.state.items:
+                if source in match.group:
+                    match.personal = key
+                    return
+            self.state.items.append(ItemMatch(key, [source]))
+
+    def _create_items(self, creates: list[CreateItem]) -> None:
+        for side in SIDES:
+            for chunk in _chunks([a for a in creates if a.side == side]):
+                objects = []
+                for action in chunk:
+                    collections = self._collections(side, action.folders, [])
+                    self.guard.membership(side, [], collections, f'create item "{action.title}"')
+                    objects.append({**action.data, "collections": collections})
+                done = self._post(side, "items", objects, create=True)
+                for index, action in enumerate(chunk):
+                    key = str(done[index]["key"])
+                    self.guard.created_item(side, key)
+                    self._record_created_item(action, key)
+                    source = action.source.key if action.source else None
+                    self._logged(side, "create", item=key, source=source, to=action.where)
+                self.save()
+
+    def _update_items(self, updates: list[UpdateItem]) -> None:
+        for side in SIDES:
+            for chunk in _chunks([a for a in updates if a.side == side]):
+                objects = []
+                for action in chunk:
+                    what = f'update item {action.key} "{action.title}"'
+                    self.guard.item(side, action.key, what)
+                    obj: dict[str, Any] = {"key": action.key, "version": action.version}
+                    obj.update(action.fields)
+                    if action.folders is not None:
+                        new = self._collections(side, action.folders, action.keep_collections)
+                        self.guard.membership(
+                            side, self._old_collections(side, action.key), new, what
+                        )
+                        obj["collections"] = new
+                    if action.tags is not None:
+                        obj["tags"] = action.tags
+                    if action.restore:
+                        obj["deleted"] = 0
+                    objects.append(obj)
+                self._post(side, "items", objects, create=False)
+                for action in chunk:
+                    self._logged(side, "update", item=action.key, changes=action.changes)
+                self.save()
+
+    def _notes(
+        self, creates: list[CreateNote], updates: list[UpdateNote], trashes: list[TrashNote]
+    ) -> None:
+        for side in SIDES:
+            for chunk in _chunks([a for a in creates if a.side == side]):
+                objects = []
+                for action in chunk:
+                    assert action.parent is not None  # noqa: S101 - set by the planner
+                    parent = self.item_key(action.parent, side)
+                    self.guard.item(side, parent, f'create note "{action.title}"')
+                    objects.append({**action.data, "parentItem": parent})
+                done = self._post(side, "items", objects, create=True)
+                for index, action in enumerate(chunk):
+                    key = str(done[index]["key"])
+                    self.guard.created_item(side, key)
+                    assert action.source is not None  # noqa: S101 - set by the planner
+                    pair = (
+                        KeyPair(action.source.key, key)
+                        if side == "group"
+                        else KeyPair(key, action.source.key)
+                    )
+                    self.state.notes.append(pair)
+                    self._logged(side, "create_note", item=key, source=action.source.key)
+                self.save()
+            changes: list[UpdateNote | TrashNote] = [
+                *(a for a in updates if a.side == side),
+                *(a for a in trashes if a.side == side),
+            ]
+            for chunk_changes in _chunks(changes):
+                objects = []
+                for change in chunk_changes:
+                    self.guard.item(side, change.key, f"update note {change.key}")
+                    obj: dict[str, Any] = {"key": change.key, "version": change.version}
+                    if isinstance(change, UpdateNote):
+                        obj.update(change.data)
+                    else:
+                        obj["deleted"] = 1
+                    objects.append(obj)
+                self._post(side, "items", objects, create=False)
+                for change in chunk_changes:
+                    verb = "update_note" if isinstance(change, UpdateNote) else "trash_note"
+                    self._logged(side, verb, item=change.key)
+                self.save()
+
+    def _uploads(self, uploads: list[UploadPdf]) -> None:
+        for action in uploads:
+            assert action.parent is not None  # noqa: S101 - set by the planner
+            parent = self.item_key(action.parent, "group")
+            self.guard.item("group", parent, f'upload PDF "{action.filename}"')
+            source = self.api.file_path(self.libs["personal"], action.attachment)
+            if source is None or not source.is_file():
+                message = (
+                    f'PDF "{action.filename}" of personal item {action.parent.key} '
+                    "has no local file; not uploaded. Metadata is synced."
+                )
+                self.warn(message)
+                self.log.event("warning", item=action.parent.key, message=message)
+                continue
+            with tempfile.TemporaryDirectory(prefix="zotpair-") as tmp:
+                stripped = Path(tmp) / action.filename
+                try:
+                    removed = strip_annotations(source, stripped)
+                except Exception as exc:  # noqa: BLE001 - any PDF error skips this upload only
+                    message = (
+                        f'PDF "{action.filename}" of personal item {action.parent.key} '
+                        f"not uploaded: annotation removal failed ({exc})."
+                    )
+                    self.warn(message)
+                    self.log.event("error", item=action.parent.key, message=message)
+                    continue
+                attachment = {
+                    "itemType": "attachment",
+                    "parentItem": parent,
+                    "linkMode": "imported_file",
+                    "title": action.title,
+                    "contentType": "application/pdf",
+                    "filename": action.filename,
+                    "tags": [],
+                }
+                done = self._post("group", "items", [attachment], create=True)
+                key = str(done[0]["key"])
+                self.guard.created_item("group", key)
+                self.api.upload_file(self.libs["group"], key, stripped, action.filename)
+                self._logged(
+                    "group", "upload_pdf", item=key, parent=parent, annotations_removed=removed
+                )
+            self.save()
+
+    def _reviews(self, reviews: list[ReviewItem]) -> None:
+        for side in SIDES:
+            for chunk in _chunks([a for a in reviews if a.side == side]):
+                review = self.review[side]
+                if review is None:
+                    raise ApiError(f"The {side} review folder does not exist. Run the sync again.")
+                objects = []
+                for action in chunk:
+                    what = f'move item {action.key} "{action.title}" to the review folder'
+                    self.guard.item(side, action.key, what)
+                    new = list(dict.fromkeys([*action.keep_collections, review]))
+                    self.guard.membership(side, self._old_collections(side, action.key), new, what)
+                    objects.append({"key": action.key, "version": action.version, "collections": new})
+                self._post(side, "items", objects, create=False)
+                for action in chunk:
+                    self._logged(side, "review", item=action.key, reason=action.reason)
+                self.save()
+
+    def _delete_folders(self, deletes: list[DeleteFolder]) -> None:
+        for action in deletes:
+            self.guard.folder(action.side, action.key, f'delete folder "{action.path}"')
+            if action.key == self.trees[action.side].root or action.key == self.review[action.side]:
+                raise ApiError(f'Refusing to delete the root or review folder "{action.path}".')
+            self.guard.library(action.side, self.libs[action.side])
+            self.api.delete_collection(self.libs[action.side], action.key, action.version)
+            self.written += 1
+            self.state.folders = [
+                p for p in self.state.folders if getattr(p, action.side) != action.key
+            ]
+            self._logged(action.side, "delete_folder", folder=action.key, path=action.path)
+            self.save()
