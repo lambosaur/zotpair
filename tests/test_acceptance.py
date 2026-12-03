@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
-import sys
+import signal
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +11,7 @@ import pytest
 
 from tests.conftest import GROUP, KEY, PAIR, PERSONAL, Env, make_pdf
 from tests.fake_zotero import FakeZotero
+from tests.test_lock import HOLD_WITH_PAIRLOCK, holder
 from zotpair.api import LocalApi
 from zotpair.errors import Exit
 from zotpair.pdf import count_annotations
@@ -352,17 +351,12 @@ def test_citation_key_line_not_copied(env: Env) -> None:
 # 17
 def test_lock(env: Env) -> None:
     lock = env.pair_dir / "state.lock"
-    lock.write_text(json.dumps({"pid": os.getpid(), "started": "now"}))
-    assert env.sync() == Exit.LOCKED
-    dead = subprocess.run(
-        [sys.executable, "-c", "import os; print(os.getpid())"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lock.write_text(json.dumps({"pid": int(dead.stdout), "started": "then"}))
-    assert env.sync() == Exit.OK
-    assert any("stale lock" in line for line in env.output)
+    for process in holder(HOLD_WITH_PAIRLOCK, lock):
+        assert env.sync() == Exit.LOCKED
+        os.kill(process.pid, signal.SIGKILL)
+        process.wait()
+        assert env.sync() == Exit.OK
+        assert any("did not finish" in line and str(process.pid) in line for line in env.output)
     assert not lock.exists()
 
 
