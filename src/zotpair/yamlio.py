@@ -25,6 +25,10 @@ class FlowMap(dict[str, Any]):
     """A mapping that is written on one line: `{item: KEY, folder: "A/B"}`."""
 
 
+class FlowList(list[Any]):
+    """A list that is written on one line: `[personal, group]`."""
+
+
 class _Dumper(yaml.SafeDumper):
     pass
 
@@ -34,6 +38,13 @@ def _flow_map(dumper: yaml.SafeDumper, data: FlowMap) -> yaml.Node:
 
 
 _Dumper.add_representer(FlowMap, _flow_map)
+
+
+def _flow_list(dumper: yaml.SafeDumper, data: FlowList) -> yaml.Node:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=True)
+
+
+_Dumper.add_representer(FlowList, _flow_list)
 
 
 def load(text: str) -> Any:  # noqa: ANN401 - YAML can hold any value

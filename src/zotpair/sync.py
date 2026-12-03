@@ -157,7 +157,9 @@ def _write_conflicts(
             entry_id = next_id
             next_id += 1
         entries.append(conflicts.Entry(entry_id, conflict, choice))
-        records.append(ConflictRecord(entry_id, conflict.type, conflict.fingerprint))
+        records.append(
+            ConflictRecord(entry_id, conflict.type, conflict.fingerprint, list(conflict.options))
+        )
 
     for conflict, choice in plan.applied:
         add(conflict, choice)
@@ -171,7 +173,12 @@ def _write_conflicts(
             group=dict(conflict.group),
         )
     entries.sort(key=lambda e: e.id)
-    name = f"conflicts_{stamp()}.yaml"
+    base = f"conflicts_{stamp()}"
+    name = f"{base}.yaml"
+    number = 2
+    while (pair.folder / name).exists():  # two runs in the same second
+        name = f"{base}-{number}.yaml"
+        number += 1
     path = pair.folder / name
     conflicts.write(path, pair.name, session.id, entries)
     old = None
@@ -263,8 +270,15 @@ def _run(
     session = state.session
     if session is not None and session.conflicts_file:
         path = pair.folder / session.conflicts_file
-        parsed = conflicts.read(path, session)
-        if parsed.open_entries:
+        parsed = None
+        if not path.exists():
+            # Nothing was applied, so building the conflicts again loses only the choices.
+            message = f"conflicts file missing ({path}); zotpair builds the conflicts again."
+            console.say(f"Warning: {message}")
+            log.event("warning", message=message)
+        else:
+            parsed = conflicts.read(path, session)
+        if parsed is not None and parsed.open_entries:
             console.say(f"Open choices in {path}:")
             for entry in parsed.open_entries:
                 console.say(
@@ -275,7 +289,7 @@ def _run(
                 f"{len(parsed.open_entries)} choices are open in {path}. Set each one, then run: "
                 f"zotpair sync {pair.name} --execute"
             )
-        choices = parsed.by_fingerprint
+        choices = parsed.by_fingerprint if parsed is not None else {}
     if pair.cfg.item_types:
         unknown = sorted(set(pair.cfg.item_types) - api.item_types())
         if unknown:
@@ -295,7 +309,8 @@ def _run(
     used = {c.fingerprint for c, _ in plan.applied}
     for fingerprint, choice in choices.items():
         if fingerprint not in used:
-            message = f"Choice {choice!r} for {fingerprint} no longer applies; dropped."
+            dropped = "dropped" if execute else "it would be dropped"
+            message = f"Choice {choice!r} for {fingerprint} no longer applies; {dropped}."
             console.say(f"Note: {message}")
             log.event("choice", fingerprint=fingerprint, choice=choice, applied=False)
     log.event(
@@ -321,6 +336,15 @@ def _run(
             raise ConflictsOpen(
                 f"Stopped on {len(plan.conflicts)} conflicts. Nothing was written to either library. "
                 f"Set each choice in {path}, then run: zotpair sync {pair.name} --execute"
+            )
+        for conflict in plan.conflicts:
+            log.event(
+                "conflict",
+                type=conflict.type,
+                fingerprint=conflict.fingerprint,
+                personal=dict(conflict.personal),
+                group=dict(conflict.group),
+                dry_run=True,
             )
         log.event("run_end", result="conflicts", exit=int(Exit.CONFLICTS), dry_run=True)
         raise ConflictsOpen(

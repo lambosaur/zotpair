@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from zotpair import config, yamlio
+from zotpair import config, conflicts
 from zotpair.api import Library, LocalApi
 from zotpair.auth import KeyStore, authorize
 from zotpair.errors import AuthorizationError, ConfigError, Exit, MissingError
@@ -66,13 +66,9 @@ def status(name: str, console: Console) -> Exit:
         detail = "file missing"
         if session.conflicts_file and path.is_file():
             try:
-                data = yamlio.load(path.read_text(encoding="utf-8"))
-                entries = data.get("conflicts") or []
-                open_count = sum(
-                    1 for e in entries if e.get("choice") not in (e.get("options") or [])
-                )
-                detail = f"{open_count} open choices of {len(entries)}"
-            except Exception as exc:  # noqa: BLE001 - status reports any problem of the file
+                open_count, total = conflicts.count_open(path, session)
+                detail = f"{open_count} open choices of {total}"
+            except ConfigError as exc:
                 detail = f"cannot read: {exc}"
         say(f"Session: {session.id} open, run {session.runs}. Conflicts file: {path} ({detail}).")
     if state.last_run:

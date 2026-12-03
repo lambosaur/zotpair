@@ -233,6 +233,8 @@ class Planner:
                 info["state"] = "in the trash"
             elif item.in_review:
                 info["state"] = "in the review folder"
+            elif not self.eligible(item):
+                info["state"] = "not shared" if item.item_type == "note" else "type not synced"
             elif not item.folders:
                 info["state"] = "outside the tree"
         else:

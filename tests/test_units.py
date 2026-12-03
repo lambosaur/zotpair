@@ -109,9 +109,15 @@ def test_conflicts_file_validation(tmp_path: Path) -> None:
         conflicts=[ConflictRecord(1, "location", "location:A:B")],
     )
     path = tmp_path / "c.yaml"
-    path.write_text("conflicts:\n  - id: 1\n    options: [personal, group]\n    choice: group\n")
+    path.write_text(
+        "conflicts:\n  - id: 1\n    type: location\n"
+        "    options: [personal, group]\n    choice: group\n"
+    )
     assert conflicts.read(path, session).by_fingerprint == {"location:A:B": "group"}
-    path.write_text("conflicts:\n  - id: 1\n    options: [personal, group]\n    choice: null\n")
+    path.write_text(
+        "conflicts:\n  - id: 1\n    type: location\n"
+        "    options: [personal, group]\n    choice: null\n"
+    )
     assert len(conflicts.read(path, session).open_entries) == 1
     path.write_text("conflicts:\n  - id: 2\n    options: [a]\n    choice: a\n")
     with pytest.raises(ConfigError, match="not a conflict"):

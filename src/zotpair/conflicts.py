@@ -65,7 +65,7 @@ def write(path: Path, pair: str, session: str, entries: list[Entry]) -> None:
                 "type": e.conflict.type,
                 "personal": yamlio.FlowMap(e.conflict.personal),
                 "group": yamlio.FlowMap(e.conflict.group),
-                "options": list(e.conflict.options),
+                "options": yamlio.FlowList(e.conflict.options),
                 "choice": e.choice,
             }
             for e in entries
@@ -117,7 +117,13 @@ def read(path: Path, session: Session) -> Choices:
         if entry_id not in records:
             raise ConfigError(f"{path}: entry {entry_id} is not a conflict of session {session.id}.")
         seen.add(entry_id)
-        options = entry.get("options") or []
+        record = records[entry_id]
+        if entry.get("type") != record.type:
+            raise ConfigError(
+                f'{path}: entry {entry_id} has type "{entry.get("type")}", '
+                f'expected "{record.type}". Change only the choice fields.'
+            )
+        options = record.options or entry.get("options") or []
         choice = entry.get("choice")
         if choice is None or choice not in options:
             result.open_entries.append(entry)
@@ -131,3 +137,8 @@ def read(path: Path, session: Session) -> Choices:
             "Restore them; change only the choice fields."
         )
     return result
+
+
+def count_open(path: Path, session: Session) -> tuple[int, int]:
+    """Return (open choices, conflicts) of the conflicts file, with the rules of `read`."""
+    return len(read(path, session).open_entries), len(session.conflicts)

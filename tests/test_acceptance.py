@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import signal
 from pathlib import Path
@@ -270,6 +271,33 @@ def test_new_conflict_in_open_session(env: Env) -> None:
     assert zot.lib(GROUP).items[env.group_item(b)]["collections"] == [gmodels]
     starts = [e for e in env.log_events() if e["event"] == "run_start"]
     assert starts[-1]["zotero"] == "10.0.9" and starts[-1]["schema"] == "44"
+
+
+def test_choice_causes_new_conflict(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from zotpair import sync
+
+    counter = itertools.count()
+    monkeypatch.setattr(sync, "stamp", lambda *_a: f"2026-12-03T10{next(counter):04d}")
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", volume="1"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.edit(PERSONAL, p, collections=[env.outside], volume="2")
+    zot.edit(GROUP, g, volume="3")
+    assert env.sync() == Exit.CONFLICTS
+    first = env.conflicts_file()
+    session = env.state().session
+    env.choose({1: "group"})  # bring the personal item back: both volumes changed
+    assert env.sync() == Exit.CONFLICTS
+    second = env.conflicts_file()
+    assert second != first
+    assert env.state().session.id == session.id  # type: ignore[union-attr]
+    text = second.read_text()
+    assert "type: content" in text and "choice: group" in text
+    env.choose({2: "group"})
+    first_sync(env)
+    assert zot.lib(PERSONAL).items[p]["volume"] == "3"
 
 
 # 13
