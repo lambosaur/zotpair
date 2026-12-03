@@ -42,22 +42,29 @@ personal duplicates are warned and not pushed; notes are trashed, never deleted.
 
 ## Decisions taken in this plan
 
-These choices change behaviour or files; the owner confirms them before execution.
+The owner confirmed these choices on 2026-12-03.
 
-- **Lock:** `state.lock` is held with `fcntl.flock`; a dead run frees it,
-  so no stale-lock race and no PID reuse problem (F012, F013, F080).
+- **Lock:** `state.lock` is held with `fcntl.flock`
+  (Linux and macOS; not for network drives);
+  a dead run frees it, so no stale-lock race and no PID reuse problem (F012, F013, F080).
 - **Updates:** each update sends the full object as read, with the changes applied,
   so the result is the same with PATCH or replace semantics (F008).
-- **Recovery:** after a lost answer or a partial batch,
-  the next run pairs the copies it already created by content:
-  a note under the same matched item with the same text and tags, an item with identical metadata
-  (F005, F006).
+- **Recovery journal:** before each create batch, `state.json` records what is sent
+  (source key, parent, hash of the sent content, time).
+  After a lost answer, the next run pairs the copy whose content equals what was sent,
+  among the unpaired objects under the same matched parent (notes)
+  or with the same field hash (items).
+  If the copy was edited meanwhile,
+  it takes the most similar unpaired note created after the journal time
+  (similarity at least 0.8); else it creates again and warns.
+  Once paired, the normal rules carry later edits of either side (F005, F006).
 - **Failed PDF uploads:** recorded in `state.json`
-  (`pending_uploads`, schema 2) and tried again on the next runs (F037, F038).
+  (`pending_uploads`, state schema 2) and tried again on the next runs (F037, F038).
 - **Key store for jobs without a desktop session:** `ZOTPAIR_KEY_STORE=file` puts the key in
   `local_key`; the file holds one line per Zotero database (F014, F015, F041).
-- **Standalone notes:** removal follows the item rule
-  (review folder); only the documentation changes (F071).
+- **Standalone notes:** like attached notes, the `shared:` tag decides:
+  when the source loses the tag or goes to the trash, the copy goes to the trash directly.
+  A standalone note moved out of the tree still sends its copy to the review folder (F071).
 - **Missing conflicts file:** the session restarts and the conflicts are built again
   (nothing was applied) (F045).
 
@@ -317,14 +324,15 @@ Rows: F005, F039, F053, F090.
 - [ ] **Step 5: Commit**
       `git commit -m "Record partial batch results; true written count (F005, F039, F053, F090)"`.
 
-### Task 10: Lost answers and recovery by content
+### Task 10: Lost answers and the recovery journal
 
 Rows: F006.
 
 **Files:**
 
-- Modify: `src/zotpair/api.py:78-87`, `src/zotpair/errors.py`, `src/zotpair/identifiers.py`,
-  `src/zotpair/engine.py` (unmatched items, `sync_notes`)
+- Modify: `src/zotpair/api.py:78-87`, `src/zotpair/errors.py`, `src/zotpair/state.py`
+  (schema 2),
+  `src/zotpair/apply.py` (create phases), `src/zotpair/engine.py` (unmatched items, `sync_notes`)
 - Test: `tests/test_recovery.py`, `tests/test_acceptance.py` (case 22)
 
 **Interfaces:**
@@ -334,26 +342,40 @@ Rows: F006.
     `RemoteProtocolError` on a POST or DELETE; message: "zotpair lost the answer to a write;
     Zotero may have applied it.
     Run the sync again: zotpair finds the copies it created."
-  - `Identifiers.of(data, fingerprint: str | None = None)` and `Identifiers.fingerprint`;
-    `compare` returns `"match"` when no strong identifier differs and both fingerprints are equal
-    and not None.
-  - `Planner.fingerprint(item: Item) -> str | None`:
-    sha256 of the non-empty `fields_of(item)` as sorted JSON; None for items without a title.
-  - `sync_notes`: an unpaired shared note is paired with an unpaired shared note of the other side
-    under the matched item when their `note_hash` is equal (no write).
+    `_send` gets `write: bool`.
+  - `state.PendingCreate(side: str, kind: str, source: str, parent: str | None, content_hash: str, sent_at: str)`;
+    `State.pending_creates: list[PendingCreate]`; `SCHEMA = 2`; `from_dict` reads schema 1 (empty
+    lists) and 2.
+  - The applier appends one `PendingCreate` per object and saves `state.json`
+    before each create batch, and removes the entries of the objects Zotero confirmed.
+  - `Planner.content_hash(item_or_note) -> str`: sha256 of the sent content
+    (notes: text and prefixed tags; items: non-empty `fields_of` as sorted JSON).
+  - Recovery, before planning creates: for each pending entry,
+    the target side is searched among unpaired notes under the counterpart of `parent` (notes)
+    or unpaired items (items, by hash lookup).
+    Equal `content_hash`: pair, no write.
+    Otherwise, for notes: the unpaired note under that parent with `dateAdded >= sent_at`
+    and the highest `difflib.SequenceMatcher` ratio of plain text, if the ratio is at least 0.8: pair.
+    Otherwise: plan the create again and add a warning naming the source.
+    The entry is then removed.
+  - Paired objects get no snapshot entry, so the next run treats them as a new pair
+    (text differences become a content conflict, never a silent overwrite).
 - [ ] **Step 1: Write tests:** `test_lost_answer_message_and_exit_4`,
       `test_lost_note_batch_no_duplicate`, `test_lost_title_only_items_no_duplicate`
       (60 title-only items, answer of batch 1 lost; next run: 60 group items),
-      `test_fingerprint_does_not_override_different_doi`.
+      `test_source_note_edited_after_crash_pairs_and_updates`,
+      `test_copy_edited_after_crash_pairs_by_similarity`,
+      `test_no_similar_copy_creates_again_and_warns`, `test_journal_entries_removed_after_success`,
+      `test_state_schema_1_loads`.
 - [ ] **Step 2: Run** them; expected: FAIL.
-- [ ] **Step 3: Implement** the interfaces above; `_send` gets `write: bool`.
+- [ ] **Step 3: Implement** the interfaces above.
 - [ ] **Step 4: Run** `pixi run check`; expected: PASS.
 - [ ] **Step 5: Commit**
-      `git commit -m "Lost write answers: honest message, recovery by content (F006)"`.
+      `git commit -m "Lost write answers: honest message, recovery journal (F006)"`.
 
 ### Task 11: Child notes of items read by key
 
-Rows: F007, F029.
+Rows: F007, F029, F071.
 
 **Files:**
 
@@ -368,14 +390,18 @@ Rows: F007, F029.
   `read_tree` calls it for each matched item read by key.
   `Planner.create(side, source, replaces)` drops the note pairs whose `other(side)` key is a note of
   `source`.
+  A matched standalone note whose source loses its `shared:` tag
+  or goes to the trash gets `TrashNote` on its copy
+  (not `ReviewItem`); moved out of the tree, it still goes to the review folder (F071).
 - [ ] **Step 1: Write tests:** `test_restore_keeps_live_shared_notes`
       (both configurations: whole group library and `group.collection`),
-      `test_recreated_copy_has_no_stale_note_conflict`.
+      `test_recreated_copy_has_no_stale_note_conflict`, `test_standalone_note_untagged_copy_trashed`,
+      `test_standalone_note_moved_out_copy_reviewed`.
 - [ ] **Step 2: Run** them; expected: FAIL.
 - [ ] **Step 3: Implement** the interfaces above.
 - [ ] **Step 4: Run** `pixi run check`; expected: PASS.
 - [ ] **Step 5: Commit**
-      `git commit -m "Read child notes of matched items outside the tree (F007, F029)"`.
+      `git commit -m "Child notes of items read by key; standalone note copies trashed (F007, F029, F071)"`.
 
 ### Task 12: Privacy and write guard
 
@@ -499,8 +525,9 @@ Rows: F011, F018, F037, F038, F047, F052, F069.
 
 - Produces:
   - `state.PendingUpload(personal_attachment: str, group_attachment: str, filename: str)`;
-    `State.pending_uploads: list[PendingUpload]`; `SCHEMA = 2`; `from_dict` reads schema 1
-    (empty list) and 2.
+    `State.pending_uploads: list[PendingUpload]`
+    (schema 2 from Task 10; a missing key reads as an empty list);
+    `from_dict` reads schema 1 (empty list) and 2.
   - `LocalApi.file_path` returns None on 404 and raises `ApiError` on any other non-200.
   - `upload_file` joins a URL that starts with `/`
     (not `//`)
@@ -521,7 +548,7 @@ Rows: F011, F018, F037, F038, F047, F052, F069.
       `test_several_pdfs_one_item`, `test_acroform_removed_with_widgets`,
       `test_count_annotations_counts_non_links` (F052), `test_unicode_filename_round_trip`
       (Review Focus),
-      `test_filename_with_path_stays_in_temp`, `test_state_schema_1_loads`;
+      `test_filename_with_path_stays_in_temp`, `test_pending_uploads_default_empty`;
       case 8 runs with `push: stripped_pdf_on_create` (F047).
 - [ ] **Step 2: Run** `pixi run pytest tests/test_pdf_upload.py -q`; expected: FAIL.
 - [ ] **Step 3: Implement** the interfaces above.
@@ -803,7 +830,7 @@ Rows: F016, F019.
 
 ### Task 26: Documentation
 
-Rows: F061, F062, F063, F071, F099, F100, F101, F102, F103, F104, F105, F106, F107, F108, F109, F110.
+Rows: F061, F062, F063, F099, F100, F101, F102, F103, F104, F105, F106, F107, F108, F109, F110.
 
 **Files:**
 
@@ -816,7 +843,6 @@ Rows: F061, F062, F063, F071, F099, F100, F101, F102, F103, F104, F105, F106, F1
   - README: the exit-code table covers a dry run with conflicts and "no key and no terminal";
     the Conflicts section lists the five types (F062).
   - design-notes: the rule for items brought back into the tree (F063).
-  - design-notes and README: standalone notes follow the item removal rule (F071).
   - AGENTS.md: "every public function has a docstring;
     private functions that take sync decisions have one too", with docstrings added to `_plan_match`,
     `_follow_merges`, `_plan_folders`, `_plan_new_folders`, `_plan_unmatched_items`, `sync_fields`,
@@ -824,4 +850,4 @@ Rows: F061, F062, F063, F071, F099, F100, F101, F102, F103, F104, F105, F106, F1
   - The code map gets the missing modules (F103).
 - [ ] **Step 2: Run** `pixi run check`; expected: PASS.
 - [ ] **Step 3: Commit**
-      `git commit -m "Docs: README, design notes, AGENTS and docstrings match the code (F061-F063, F071, F099-F110)"`.
+      `git commit -m "Docs: README, design notes, AGENTS and docstrings match the code (F061-F063, F099-F110)"`.
