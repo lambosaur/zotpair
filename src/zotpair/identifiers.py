@@ -38,10 +38,14 @@ def norm_url(value: str | None) -> str | None:
     """Lowercase scheme and host; remove fragment, trailing `/`, `utm_*` and GitHub `tab`."""
     if not value or "://" not in value:
         return None
-    parts = urlsplit(value.strip())
+    try:
+        parts = urlsplit(value.strip())
+        port = parts.port
+    except ValueError:  # a malformed port or IPv6 host: no usable URL
+        return None
     host = (parts.hostname or "").lower()
-    if parts.port:
-        host = f"{host}:{parts.port}"
+    if port:
+        host = f"{host}:{port}"
     params = [
         (k, v)
         for k, v in parse_qsl(parts.query, keep_blank_values=True)

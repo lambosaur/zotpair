@@ -7,6 +7,7 @@ import pytest
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
+from zotpair.state import State
 
 
 def notes_of(env: Env, prefix: str, parent: str) -> list[str]:
@@ -131,3 +132,59 @@ def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
     first_sync(env)
     assert env.state().items[0].group == [g2]
     assert zot.tags(GROUP, g2) == ["shared:new"]
+
+
+def test_two_same_choices_one_personal_item(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    p = zot.add_item(PERSONAL, [env.root], **article("No identifier"))
+    g1 = zot.add_item(GROUP, [], **article("No identifier"))
+    g2 = zot.add_item(GROUP, [], **article("No identifier"))
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "same", 2: "same"})
+    first_sync(env)
+    assert sorted(env.state().items[0].group) == sorted([g1, g2])
+    assert env.state().items[0].personal == p
+    first_sync(env)
+    assert len(zot.top_items(PERSONAL)) == 1
+
+
+def test_bad_url_port_does_not_crash(env: Env) -> None:
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", url="http://example.com:abc/x"))
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 1
+
+
+def test_field_missing_on_other_type_warns(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    g = zot.add_item(GROUP, [], itemType="preprint", title="Alpha", DOI="10.1/a")
+    first_sync(env)
+    zot.edit(PERSONAL, p, publicationTitle="Nature")
+    first_sync(env)
+    assert any("publicationTitle" in line and p in line and g in line for line in env.output)
+
+
+def test_new_empty_field_no_false_conflict(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env)
+    path = env.pair_dir / "state.json"
+    state = State.load(path)
+    for side, key in (("personal", p), ("group", g)):
+        state.snapshot[side].items[key].fields.pop("volume")  # as before a schema update
+    state.save(path)
+    zot.edit(GROUP, g, volume="5")
+    first_sync(env)
+    assert zot.lib(PERSONAL).items[p]["volume"] == "5"
+
+
+def test_citation_key_with_space_kept(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, extra="old")
+    zot.edit(GROUP, g, extra="old\nCitation Key : g2024")
+    first_sync(env)
+    zot.edit(PERSONAL, p, extra="new")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["extra"] == "new\nCitation Key : g2024"

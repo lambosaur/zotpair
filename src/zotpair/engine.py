@@ -22,6 +22,7 @@ from zotpair.model import (
     Note,
     Side,
     Tree,
+    citation_key_lines,
     is_empty,
     item_content_hash,
     merge_tags,
@@ -69,8 +70,9 @@ _MAX_MERGE_CHAIN = 20
 _SIMILAR = 0.8  # minimum text similarity to take an edited note as the lost copy
 
 
-def _citation_key_lines(extra: str) -> list[str]:
-    return [line for line in extra.splitlines() if line.strip().lower().startswith("citation key:")]
+def _same(a: object, b: object) -> bool:
+    """Return True for equal values; an empty value and a missing one are equal."""
+    return a == b or (is_empty(a) and is_empty(b))
 
 
 @dataclass
@@ -903,7 +905,7 @@ class Planner:
 
     def _write_field(self, side: Side, item: Item, name: str, value: Any) -> None:  # noqa: ANN401
         if name == "extra":
-            keep = _citation_key_lines(str(item.data.get("extra") or ""))
+            keep = citation_key_lines(str(item.data.get("extra") or ""))
             value = "\n".join([*([value] if value else []), *keep])
         action = self.update(side, item)
         action.fields[name] = value
@@ -927,8 +929,15 @@ class Planner:
             text = name == "note"  # the text of a standalone note: always a content field
             if policy == "none" and not text:
                 continue
-            p_ch = bp is None or pv != bp.get(name)
-            g_ch = bg is None or gv != bg.get(name)
+            p_ch = bp is None or not _same(pv, bp.get(name))
+            g_ch = bg is None or not _same(gv, bg.get(name))
+            if not fresh and not text:
+                if p_ch and not g_ch and not is_empty(pv) and name not in g.data:
+                    self._field_missing(p, g, name)
+                    continue
+                if g_ch and not p_ch and not is_empty(gv) and name not in p.data:
+                    self._field_missing(g, p, name)
+                    continue
             fill_g = p_ch and not is_empty(pv) and name in g.data and is_empty(gv)
             fill_p = g_ch and not is_empty(gv) and name in p.data and is_empty(pv)
             if policy == "fill_empty" and not text or fresh and not text:
@@ -951,6 +960,12 @@ class Planner:
                 self._write_field("personal", p, name, gv)
             elif p_ch and g_ch:
                 self._content_conflict(p, g, name, pv, gv)
+
+    def _field_missing(self, source: Item, target: Item, name: str) -> None:
+        self.plan.warnings.append(
+            f"Field {name} of item {source.key} changed, but item {target.key} "
+            f"({target.item_type}) has no such field: not copied."
+        )
 
     def _content_conflict(self, p: Item, g: Item, name: str, pv: Any, gv: Any) -> None:  # noqa: ANN401
         def show(value: Any) -> str:  # noqa: ANN401
@@ -1208,12 +1223,8 @@ class Planner:
                 options=("same", "different"),
             )
             choice = self.decide(conflict)
-            if choice == "same" and pkey not in held["personal"] and gkey not in held["group"]:
-                match = ItemMatch(pkey, [gkey])
-                self.plan.items.append(match)
-                self.fresh_pair(match, p, g)
-                held["personal"].add(pkey)
-                held["group"].add(gkey)
+            if choice == "same":
+                self._identity_same(p, g, conflict, held)
             elif choice == "different":
                 different["personal"].add(pkey)
                 different["group"].add(gkey)
@@ -1227,6 +1238,30 @@ class Planner:
             self.create("group", trees["personal"].items[pkey])
         for gkey in result.new_group:
             self.create("personal", trees["group"].items[gkey])
+
+    def _identity_same(
+        self, p: Item, g: Item, conflict: Conflict, held: dict[Side, set[str]]
+    ) -> None:
+        """Apply a `same` choice. A second `same` for one item makes a duplicate, not a new pair."""
+        same_p = next((m for m in self.plan.items if m.personal == p.key), None)
+        if g.key in held["group"]:
+            self.plan.applied.remove((conflict, "same"))
+            self.plan.warnings.append(
+                f"Choice same for {p.key} and {g.key} not applied: group item {g.key} already "
+                f"matches another item. Personal item {p.key} is a duplicate: merge it in Zotero."
+            )
+        elif same_p is not None:
+            same_p.group.append(g.key)
+            self.plan.warnings.append(
+                f"Group item {g.key} is a duplicate of group item {same_p.group[0]} "
+                f"(personal item {p.key}): merge them in Zotero."
+            )
+        else:
+            match = ItemMatch(p.key, [g.key])
+            self.plan.items.append(match)
+            self.fresh_pair(match, p, g)
+        held["personal"].add(p.key)
+        held["group"].add(g.key)
 
     def new_item_data(self, source: Item) -> dict[str, Any]:
         """Return the data of a new copy: no key, no citation key, prefixed tags only."""

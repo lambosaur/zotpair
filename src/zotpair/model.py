@@ -51,6 +51,11 @@ def strip_citation_key(extra: str) -> str:
     return _CITATION_KEY_LINE.sub("", extra).strip("\n")
 
 
+def citation_key_lines(extra: str) -> list[str]:
+    """Return the `Citation Key:` lines of an `Extra` field (the lines that zotpair never copies)."""
+    return [m.group(0).rstrip("\n") for m in _CITATION_KEY_LINE.finditer(extra)]
+
+
 def metadata(data: dict[str, Any]) -> dict[str, Any]:
     """Return the metadata fields of an item, as zotpair compares and copies them."""
     fields = {k: v for k, v in data.items() if k not in NOT_METADATA}
