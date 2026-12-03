@@ -173,3 +173,45 @@ def test_personal_shared_tag_removal_crosses(env: Env) -> None:
     zot.edit(PERSONAL, p, tags=[{"tag": "red"}])
     first_sync(env)
     assert zot.tags(GROUP, g) == []
+
+
+def test_forced_delete_parent_with_child_no_404(env: Env) -> None:
+    zot = env.zot
+    sub = zot.add_collection(PERSONAL, "sub", env.folders["models"])
+    first_sync(env)
+    gmodels = zot.collection_by_name(GROUP, "models")
+    zot.lib(GROUP).collections.pop(zot.collection_by_name(GROUP, "sub"))
+    zot.lib(GROUP).collections.pop(gmodels)
+    zot.lib(PERSONAL).collections[env.folders["models"]].update(name="models2", version=99)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    assert env.folders["models"] not in zot.lib(PERSONAL).collections
+    assert sub not in zot.lib(PERSONAL).collections
+
+
+def test_kept_subfolder_not_deleted_silently(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    new = zot.add_collection(PERSONAL, "new", env.folders["models"])
+    item = zot.add_item(PERSONAL, [new], **article("In new", DOI="10.1/new"))
+    zot.lib(GROUP).collections.pop(zot.collection_by_name(GROUP, "models"))
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    assert env.folders["models"] not in zot.lib(PERSONAL).collections
+    assert zot.lib(PERSONAL).collections[new]["parentCollection"] == env.root
+    gnew = zot.collection_by_name(GROUP, "new")
+    assert zot.lib(GROUP).collections[gnew]["parentCollection"] in (False, None)
+    assert zot.lib(GROUP).items[env.group_item(item)]["collections"] == [gnew]
+
+
+def test_move_into_new_folder_keeps_parent(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    arch = zot.add_collection(PERSONAL, "arch", env.root)
+    zot.lib(PERSONAL).collections[env.folders["models"]].update(parentCollection=arch, version=99)
+    first_sync(env)
+    garch = zot.collection_by_name(GROUP, "arch")
+    gmodels = zot.collection_by_name(GROUP, "models")
+    assert zot.lib(GROUP).collections[gmodels]["parentCollection"] == garch

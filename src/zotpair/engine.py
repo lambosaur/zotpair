@@ -327,7 +327,8 @@ class Planner:
     ) -> None:
         tree = self.trees[side]
         src_side = other(side)
-        new_parent = self.folder_ref(src_side, source.parent) if parent else None
+        # The other side's parent folder: the applier resolves it after this run's folder creates.
+        new_parent = Ref(src_side, source.parent) if parent else None
         self.plan.actions.append(
             UpdateFolder(
                 side=side,
@@ -424,15 +425,20 @@ class Planner:
             self.deleting[live_side].add(live.key)
             self._delete_folder(live_side, live.key, pair, force=True)
 
-    def _folder_empty_after(self, side: Side, key: str) -> list[Item]:
-        """Return the items that would still be in a folder after the planned item writes."""
+    def _folder_empty_after(self, side: Side, key: str) -> tuple[list[Item], list[str]]:
+        """Return what would stay in a folder after the planned item writes.
+
+        Returns:
+            The items still in the folder or in its subfolders that are deleted too,
+            and the subfolders that are not deleted.
+        """
         tree = self.trees[side]
         subs = tree.descendants(key)
-        if any(sub not in self.deleting[side] for sub in subs):
-            return [Item(key="(subfolder)", version=0, data={})]
+        kept = sorted(sub for sub in subs if sub not in self.deleting[side])
+        gone = {key} | (subs - set(kept))
         holders = []
         for item in tree.items.values():
-            if item.trashed or not item.folders & ({key} | subs):
+            if item.trashed or not item.folders & gone:
                 continue
             if item.key in self.reviewed[side]:
                 continue
@@ -444,12 +450,12 @@ class Planner:
             ):
                 continue
             holders.append(item)
-        return holders
+        return holders, kept
 
     def _plan_folder_deletions(self) -> None:
         for pending in sorted(self.pending, key=lambda p: -self.trees[p.side].depth(p.key)):
-            holders = self._folder_empty_after(pending.side, pending.key)
-            if not holders:
+            holders, kept = self._folder_empty_after(pending.side, pending.key)
+            if not holders and not kept:
                 self._delete_folder(pending.side, pending.key, pending.pair, force=False)
                 continue
             folder = self.trees[pending.side].folders[pending.key]
@@ -462,7 +468,25 @@ class Planner:
         tree = self.trees[side]
         detach = []
         if force:
-            for item in self._folder_empty_after(side, key):
+            holders, kept = self._folder_empty_after(side, key)
+            survivor = tree.folders[key].parent
+            while survivor in self.deleting[side] and survivor in tree.folders:
+                survivor = tree.folders[survivor].parent
+            for sub in kept:
+                folder = tree.folders[sub]
+                if folder.parent == key or folder.parent in self.deleting[side]:
+                    # A subfolder that stays moves up, out of the folder that goes.
+                    self.plan.actions.append(
+                        UpdateFolder(
+                            side=side,
+                            key=sub,
+                            version=folder.version,
+                            parent=Ref(side, survivor),
+                            path=tree.path(sub),
+                            to=f"{tree.path(survivor)}/{folder.name}",
+                        )
+                    )
+            for item in holders:
                 # Items that never cross are not written: Zotero removes the folder from them.
                 if item.key in tree.items and self.eligible(item):
                     detach.append(item.key)
@@ -483,6 +507,7 @@ class Planner:
                 path=tree.path(key),
                 detach=detach,
                 pair=pair,
+                depth=tree.depth(key),
             )
         )
 

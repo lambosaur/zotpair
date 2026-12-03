@@ -587,14 +587,14 @@ class Applier:
                 self._raise_failed(side, "items", objects, result)
 
     def _delete_folders(self, deletes: list[DeleteFolder]) -> None:
-        for action in deletes:
+        for action in sorted(deletes, key=lambda a: -a.depth):  # children before parents
             self.guard.folder(action.side, action.key, f'delete folder "{action.path}"')
             if action.key == self.trees[action.side].root or action.key == self.review[action.side]:
                 raise ApiError(f'Refusing to delete the root or review folder "{action.path}".')
             self.guard.library(action.side, self.libs[action.side])
             version = self._version(action.side, action.key, action.version)
-            self.api.delete_collection(self.libs[action.side], action.key, version)
-            self.written += 1
+            if self.api.delete_collection(self.libs[action.side], action.key, version):
+                self.written += 1
             self.written_keys[action.side].add(action.key)
             self.state.folders = [
                 p for p in self.state.folders if getattr(p, action.side) != action.key

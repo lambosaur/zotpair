@@ -281,11 +281,17 @@ class LocalApi:
             )
         return result
 
-    def delete_collection(self, lib: Library, key: str, version: int) -> None:
-        """Delete one collection, if its version is unchanged. Its items stay in the library."""
+    def delete_collection(self, lib: Library, key: str, version: int) -> bool:
+        """Delete one collection, if its version is unchanged. Its items stay in the library.
+
+        Zotero deletes the subcollections too. Return False if the collection was already gone.
+        """
         headers = self._write_headers({"If-Unmodified-Since-Version": str(version)})
         response = self._send("DELETE", f"{lib.prefix}/collections/{key}", headers=headers)
+        if response.status_code == 404:
+            return False
         self._check_write(response, f"Delete of collection {key} in {lib.prefix}")
+        return True
 
     def upload_file(self, lib: Library, item_key: str, path: Path, filename: str) -> None:
         """Upload the file of a new attachment item (three-phase upload flow)."""
