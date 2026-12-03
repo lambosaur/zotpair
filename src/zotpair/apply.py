@@ -307,7 +307,6 @@ class Applier:
                 self._raise_failed(side, "collections", objects, result)
 
     def _record_created_item(self, action: CreateItem, key: str) -> None:
-        assert action.source is not None  # noqa: S101 - set by the planner
         source = action.source.key
         if action.side == "group":
             for match in self.state.items:
@@ -333,10 +332,7 @@ class Applier:
                 entries = self._journal(
                     side,
                     "item",
-                    [
-                        (a.source.key if a.source else "", None, item_content_hash(a.data))
-                        for a in chunk
-                    ],
+                    [(a.source.key, None, item_content_hash(a.data)) for a in chunk],
                 )
                 result = self._post(side, "items", objects, create=True)
                 self._answered(entries)
@@ -347,7 +343,7 @@ class Applier:
                     self.guard.created_item(side, key)
                     self._record_created_item(action, key)
                     self.written_keys[side].add(key)
-                    source = action.source.key if action.source else None
+                    source = action.source.key
                     self._logged(side, "create", item=key, source=source, to=action.where)
                 self.save()
                 self._raise_failed(side, "items", objects, result)
@@ -397,7 +393,6 @@ class Applier:
             for chunk in _chunks([a for a in creates if a.side == side]):
                 objects = []
                 for action in chunk:
-                    assert action.parent is not None  # noqa: S101 - set by the planner
                     parent = self.item_key(action.parent, side)
                     self.guard.item(side, parent, f'create note "{action.title}"')
                     objects.append({**action.data, "parentItem": parent})
@@ -406,8 +401,8 @@ class Applier:
                     "note",
                     [
                         (
-                            a.source.key if a.source else "",
-                            a.parent.key if a.parent else None,
+                            a.source.key,
+                            a.parent.key,
                             note_hash(str(a.data.get("note") or ""), tag_names(a.data)),
                         )
                         for a in chunk
@@ -420,7 +415,6 @@ class Applier:
                         continue
                     key = str(result.successful[index]["key"])
                     self.guard.created_item(side, key)
-                    assert action.source is not None  # noqa: S101 - set by the planner
                     pair = (
                         KeyPair(action.source.key, key)
                         if side == "group"
@@ -513,7 +507,6 @@ class Applier:
 
     def _uploads(self, uploads: list[UploadPdf]) -> None:
         for action in uploads:
-            assert action.parent is not None  # noqa: S101 - set by the planner
             parent = self.item_key(action.parent, "group")
             filename = Path(action.filename).name or f"{action.attachment}.pdf"
             self.guard.item("group", parent, f'upload PDF "{filename}"')

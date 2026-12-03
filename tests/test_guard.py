@@ -20,10 +20,10 @@ LIBS: dict[Side, Library] = {"personal": Library.personal(), "group": Library.gr
 
 
 def trees() -> dict[Side, Tree]:
-    personal = Tree(side="personal", root="ROOT0001", root_name="P", review="REVIEW01")
+    personal = Tree(root="ROOT0001", root_name="P", review="REVIEW01")
     personal.review_keys = {"REVIEW01"}
     personal.folders["SUB00001"] = Folder("SUB00001", "sub", "ROOT0001", 1)
-    group = Tree(side="group", root=GROUP_ROOT, root_name="G", review=None)
+    group = Tree(root=GROUP_ROOT, root_name="G", review=None)
     return {"personal": personal, "group": group}
 
 

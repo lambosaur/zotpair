@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from zotpair import conflicts, logs
@@ -40,8 +40,6 @@ class Console:
     say: Callable[[str], None]
     interactive: bool = False
     wait: Callable[[], None] = lambda: None
-    verbose: bool = False
-    lines: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -115,7 +113,7 @@ def read_trees(api: LocalApi, pair: Pair, state: State) -> dict[Side, Tree]:
     }
 
 
-def print_plan(plan: Plan, console: Console, execute: bool) -> None:
+def print_plan(plan: Plan, console: Console) -> None:
     """Print the plan: counts, then each action."""
     counts = actions_by_side(plan.actions)
     total = len(plan.actions)
@@ -332,7 +330,7 @@ def _run(
     )
     for warning in plan.warnings:
         log.event("warning", message=warning)
-    print_plan(plan, console, execute)
+    print_plan(plan, console)
 
     if plan.conflicts:
         if execute:

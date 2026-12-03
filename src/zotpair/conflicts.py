@@ -79,7 +79,6 @@ class Choices:
     """The result of reading the conflicts file of an open session."""
 
     by_fingerprint: dict[str, str]  # valid choices
-    by_id: dict[int, str]
     open_entries: list[dict[str, Any]]  # entries with a null or invalid choice
 
 
@@ -107,7 +106,7 @@ def read(path: Path, session: Session) -> Choices:
         )
     records: dict[int, ConflictRecord] = {r.id: r for r in session.conflicts}
     seen: set[int] = set()
-    result = Choices(by_fingerprint={}, by_id={}, open_entries=[])
+    result = Choices(by_fingerprint={}, open_entries=[])
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), int):
             raise ConfigError(
@@ -128,7 +127,6 @@ def read(path: Path, session: Session) -> Choices:
         if choice is None or choice not in options:
             result.open_entries.append(entry)
             continue
-        result.by_id[entry_id] = str(choice)
         result.by_fingerprint[records[entry_id].fingerprint] = str(choice)
     missing = sorted(set(records) - seen)
     if missing:

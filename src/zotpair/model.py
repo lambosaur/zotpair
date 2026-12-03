@@ -194,7 +194,6 @@ class Item:
 class Tree:
     """The paired collection and its subfolders on one side, as read in this run."""
 
-    side: Side
     root: str  # key of the paired collection, or GROUP_ROOT
     root_name: str
     review: str | None  # key of the review folder, if it exists
@@ -202,7 +201,6 @@ class Tree:
     folders: dict[str, Folder] = field(default_factory=dict)  # subfolders; not root, not review
     items: dict[str, Item] = field(default_factory=dict)  # in the tree, the review folder, or matched
     replaced_by: dict[str, str] = field(default_factory=dict)  # merged-away key -> kept key
-    other_collections: dict[str, str] = field(default_factory=dict)  # key -> name, outside the tree
 
     def path(self, folder: str) -> str:
         """Return the path of a folder, from the root name: `PANORAMA/models`."""

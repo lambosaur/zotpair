@@ -79,7 +79,7 @@ def read_tree(
     for key, c in live.items():
         children.setdefault(c["data"].get("parentCollection") or False, []).append(key)
 
-    tree = Tree(side=side, root=root, root_name=root_name, review=review)
+    tree = Tree(root=root, root_name=root_name, review=review)
     start: str | bool = False if root == GROUP_ROOT else root
     todo = [k for k in children.get(start, []) if k != review]
     while todo:
@@ -102,11 +102,6 @@ def read_tree(
             for sub in children.get(current, []):
                 review_keys.add(sub)
                 stack.append(sub)
-    tree.other_collections = {
-        k: str(c["data"]["name"])
-        for k, c in live.items()
-        if k not in tree.folders and k != root and k not in review_keys
-    }
 
     raw: dict[str, dict[str, Any]] = {}
     if root == GROUP_ROOT:

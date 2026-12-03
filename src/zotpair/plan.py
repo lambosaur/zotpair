@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from zotpair.model import Side
 from zotpair.state import ItemMatch, KeyPair
@@ -17,7 +17,7 @@ class Ref:
     key: str
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Action:
     """One write to one side."""
 
@@ -30,14 +30,14 @@ class Action:
         return self.verb
 
 
-@dataclass
+@dataclass(kw_only=True)
 class CreateFolder(Action):
     """Create a folder (phase 1)."""
 
-    source: Ref | None = None  # the folder on the other side; None for a review folder
-    name: str = ""
-    parent: Ref | None = None
-    path: str = ""
+    source: Ref | None  # the folder on the other side; None for a review folder
+    name: str
+    parent: Ref
+    path: str
     phase: ClassVar[int] = 1
     verb: ClassVar[str] = "create folder"
 
@@ -46,15 +46,15 @@ class CreateFolder(Action):
         return f'create folder "{self.path}"'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class UpdateFolder(Action):
     """Rename or move a folder (phase 1)."""
 
-    key: str = ""
-    version: int = 0
+    key: str
+    version: int
     name: str | None = None
     parent: Ref | None = None
-    path: str = ""
+    path: str
     to: str = ""
     phase: ClassVar[int] = 1
     verb: ClassVar[str] = "rename or move folder"
@@ -64,31 +64,30 @@ class UpdateFolder(Action):
         return f'rename or move folder "{self.path}" to "{self.to}"'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class CreateItem(Action):
     """Create an item from the item of the other side (phase 2)."""
 
-    source: Ref | None = None
-    data: dict[str, Any] = field(default_factory=dict)
-    folders: list[Ref] = field(default_factory=list)
+    source: Ref
+    data: dict[str, Any]
+    folders: list[Ref]
     replaces: str | None = None  # key of a gone copy, replaced in the match
-    title: str = ""
+    title: str
     where: str = ""
     phase: ClassVar[int] = 2
     verb: ClassVar[str] = "create item"
 
     def describe(self) -> str:
         """Return one line for the printed plan."""
-        source = self.source.key if self.source else "?"
-        return f'create item from {source} "{self.title}" in {self.where}'
+        return f'create item from {self.source.key} "{self.title}" in {self.where}'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class UpdateItem(Action):
     """Update metadata, folders, prefixed tags of an item, or restore it (phases 3 to 5)."""
 
-    key: str = ""
-    version: int = 0
+    key: str
+    version: int
     fields: dict[str, Any] = field(default_factory=dict)
     folders: list[Ref] | None = None
     keep_collections: list[str] = field(default_factory=list)
@@ -104,30 +103,29 @@ class UpdateItem(Action):
         return f'update item {self.key} "{self.title}": {"; ".join(self.changes)}'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class CreateNote(Action):
     """Create a shared child note (phase 6)."""
 
-    source: Ref | None = None
-    parent: Ref | None = None
-    data: dict[str, Any] = field(default_factory=dict)
+    source: Ref
+    parent: Ref
+    data: dict[str, Any]
     title: str = ""
     phase: ClassVar[int] = 6
     verb: ClassVar[str] = "create note"
 
     def describe(self) -> str:
         """Return one line for the printed plan."""
-        parent = self.parent.key if self.parent else "?"
-        return f'create note "{self.title}" under the copy of {parent}'
+        return f'create note "{self.title}" under the copy of {self.parent.key}'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class UpdateNote(Action):
     """Update the text and prefixed tags of a shared note (phase 6)."""
 
-    key: str = ""
-    version: int = 0
-    data: dict[str, Any] = field(default_factory=dict)
+    key: str
+    version: int
+    data: dict[str, Any]
     title: str = ""
     phase: ClassVar[int] = 6
     verb: ClassVar[str] = "update note"
@@ -137,12 +135,12 @@ class UpdateNote(Action):
         return f'update note {self.key} "{self.title}"'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TrashNote(Action):
     """Move a shared note that was removed on the other side to the trash (phase 6)."""
 
-    key: str = ""
-    version: int = 0
+    key: str
+    version: int
     title: str = ""
     pair: KeyPair | None = None  # dropped from the note matches once the note is in the trash
     phase: ClassVar[int] = 6
@@ -153,29 +151,29 @@ class TrashNote(Action):
         return f'move note {self.key} "{self.title}" to the trash'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class UploadPdf(Action):
     """Upload a PDF of a personal item without annotations to its new group copy (phase 7)."""
 
-    parent: Ref | None = None
-    attachment: str = ""
-    title: str = ""
-    filename: str = ""
+    side: Literal["group"] = "group"  # PDFs go to the group only
+    parent: Ref
+    attachment: str
+    title: str
+    filename: str
     phase: ClassVar[int] = 7
     verb: ClassVar[str] = "upload PDF"
 
     def describe(self) -> str:
         """Return one line for the printed plan."""
-        parent = self.parent.key if self.parent else "?"
-        return f'upload PDF "{self.filename}" of {parent} without annotations'
+        return f'upload PDF "{self.filename}" of {self.parent.key} without annotations'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class ReviewItem(Action):
     """Move an item from the tree to the review folder (phase 8)."""
 
-    key: str = ""
-    version: int = 0
+    key: str
+    version: int
     keep_collections: list[str] = field(default_factory=list)
     title: str = ""
     reason: str = ""
@@ -187,14 +185,13 @@ class ReviewItem(Action):
         return f'move item {self.key} "{self.title}" to the review folder ({self.reason})'
 
 
-@dataclass
+@dataclass(kw_only=True)
 class DeleteFolder(Action):
     """Delete an empty mirrored folder (phase 9)."""
 
-    key: str = ""
-    version: int = 0
-    path: str = ""
-    detach: list[str] = field(default_factory=list)  # items to take out first (forced delete)
+    key: str
+    version: int
+    path: str
     pair: KeyPair | None = None  # dropped from the folder matches once the folder is deleted
     depth: int = 0  # deeper folders are deleted first
     phase: ClassVar[int] = 9

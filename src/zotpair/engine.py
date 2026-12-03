@@ -14,7 +14,6 @@ from zotpair.config import Config
 from zotpair.identifiers import Identifiers
 from zotpair.matching import match_items
 from zotpair.model import (
-    GROUP_ROOT,
     NEVER_CROSS,
     SIDES,
     Folder,
@@ -470,7 +469,6 @@ class Planner:
 
     def _delete_folder(self, side: Side, key: str, pair: KeyPair, force: bool) -> None:
         tree = self.trees[side]
-        detach = []
         if force:
             holders, kept = self._folder_empty_after(side, key)
             survivor = tree.folders[key].parent
@@ -493,7 +491,6 @@ class Planner:
             for item in holders:
                 # Items that never cross are not written: Zotero removes the folder from them.
                 if item.key in tree.items and self.eligible(item):
-                    detach.append(item.key)
                     rest = [
                         Ref(side, k)
                         for k in item.folders
@@ -509,7 +506,6 @@ class Planner:
                 key=key,
                 version=tree.folders[key].version,
                 path=tree.path(key),
-                detach=detach,
                 pair=pair,
                 depth=tree.depth(key),
             )
@@ -708,7 +704,7 @@ class Planner:
             notes=self._note_hashes(item),
         )
 
-    def _changed(self, side: Side, item: Item, base: ItemSnap) -> bool:
+    def _changed(self, item: Item, base: ItemSnap) -> bool:
         fields = self.fields_of(item)
         fields_differ = any(
             fields.get(k) != base.fields.get(k)
@@ -770,7 +766,7 @@ class Planner:
         elif p_in:
             assert p is not None  # noqa: S101 - in_tree checks
             if sg.in_tree:
-                if self._changed("personal", p, sp):
+                if self._changed(p, sp):
                     self.delete_vs_change(match, "group", p, g)
                 else:
                     self.remove_copy("personal", p, g, "removed in the group")
@@ -778,7 +774,7 @@ class Planner:
                 self.restore("group", match, p)
         elif g_in:
             assert g is not None  # noqa: S101 - in_tree checks
-            if sp.in_tree and not self._changed("group", g, sg):
+            if sp.in_tree and not self._changed(g, sg):
                 for gkey in match.group:
                     gi = trees["group"].items.get(gkey)
                     if gi is not None and self.in_tree(gi):
@@ -1020,15 +1016,13 @@ class Planner:
                 return pair
         return None
 
-    def _note_data(self, note: Note, parent: str | None = None) -> dict[str, Any]:
+    def _note_data(self, note: Note) -> dict[str, Any]:
         tags = prefixed(tag_names(note.data), self.cfg.note_tag_prefix)
         data: dict[str, Any] = {
             "itemType": "note",
             "note": note.html,
             "tags": [{"tag": t} for t in tags],
         }
-        if parent is not None:
-            data["parentItem"] = parent
         return data
 
     def sync_notes(
@@ -1364,4 +1358,4 @@ def actions_by_side(actions: list[Action]) -> dict[str, dict[str, int]]:
     return counts
 
 
-__all__ = ["GROUP_ROOT", "Planner", "actions_by_side", "build_snapshot"]
+__all__ = ["Planner", "actions_by_side", "build_snapshot"]

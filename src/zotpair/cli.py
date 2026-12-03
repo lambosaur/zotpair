@@ -30,7 +30,6 @@ def _console(verbose: bool) -> Console:
         say=click.echo,
         interactive=sys.stdin.isatty(),
         wait=_wait,
-        verbose=verbose,
     )
 
 
