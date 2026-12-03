@@ -10,8 +10,7 @@ Verification:
 
 - The suite passes on the branch: 58 tests, and `mypy src` is clean.
 - Findings marked "repro" fail a scratch test against `tests/fake_zotero.py`.
-  The scratch test is outside the repository:
-  `/private/tmp/claude-501/-Users-l10n-Documents-Work-Projects-misc-orga-knowledge-base-seed/b8e69abe-42ac-4e52-ac3b-d5320e5c5926/scratchpad/test_repro.py`.
+  The scratch test is outside the repository: `(a scratch folder outside the repository)`.
 - Finding 6 was checked with the installed httpx 0.29.0 (`Client.build_request`).
 - Finding 1 was checked with httpx `_transport_for_url` and `HTTP_PROXY` set.
 

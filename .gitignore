@@ -32,3 +32,13 @@ src/zotpair/_version.py
 *.code-workspace
 .idea/
 .DS_Store
+
+# zotpair files of a pair, should ZOTPAIR_HOME ever point inside a clone: never commit a key or a state
+local_key
+pairs/
+state.json
+state.lock
+conflicts_*.yaml
+
+# Agent scratch space
+.superpowers/

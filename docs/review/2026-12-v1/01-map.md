@@ -1,6 +1,6 @@
 # zotpair code map
 
-Paths are relative to `/Users/l10n/Documents/Work/Projects/misc-orga/zotpair`.
+Paths are relative to the repository root.
 Line numbers are from the files as read.
 I did not read `docs/design-notes.md`, `docs/zotero-local-api.md` or `README.md`.
 I read `AGENTS.md` and `pyproject.toml`.

@@ -10,8 +10,7 @@ Counts: **2 critical, 9 important, 13 suggestions.**
 ## Reproductions
 
 Two scratch tests ran against `tests/fake_zotero.py` with the repository fixtures.
-They are outside the repository:
-`/private/tmp/claude-501/-Users-l10n-Documents-Work-Projects-misc-orga-knowledge-base-seed/b8e69abe-42ac-4e52-ac3b-d5320e5c5926/scratchpad/repro/test_repro.py`.
+They are outside the repository: `(a scratch folder outside the repository)`.
 
 1. Delete an empty folder in the group.
    An unrelated update gets a 412 in the same run (exit 1).
