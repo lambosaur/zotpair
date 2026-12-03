@@ -238,27 +238,37 @@ def test_location_conflict_and_choice(env: Env) -> None:
 
 
 # 12
-def test_choice_causes_new_conflict(env: Env) -> None:
+def test_new_conflict_in_open_session(env: Env) -> None:
     zot = env.zot
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
     first_sync(env)
+    gmodels = zot.collection_by_name(GROUP, "models")
+    gbench = zot.collection_by_name(GROUP, "benchmarks")
     p = zot.add_item(PERSONAL, [env.folders["models"]], **article("No identifier"))
-    g = zot.add_item(GROUP, [zot.collection_by_name(GROUP, "benchmarks")], **article("No identifier"))
+    g = zot.add_item(GROUP, [gbench], **article("No identifier"))
     assert env.sync() == Exit.CONFLICTS
     session = env.state().session
     assert session is not None
-    first_file = env.conflicts_file()
     env.choose({1: "same"})
+    # Before the next run, the same item moves to different folders on each side.
+    zot.edit(PERSONAL, b, collections=[env.folders["models"]])
+    zot.edit(GROUP, env.group_item(b), collections=[gbench])
     assert env.sync() == Exit.CONFLICTS
     second = env.state().session
     assert second is not None and second.id == session.id
     text = env.conflicts_file().read_text()
-    assert env.conflicts_file() != first_file or "type: location" in text
     assert "type: location" in text and "choice: same" in text
     env.choose({2: "personal"})
     first_sync(env)
+    # A new match in different folders goes to the folders of both sides.
     assert env.group_item(p) == g
-    models = zot.collection_by_name(GROUP, "models")
-    assert zot.lib(GROUP).items[g]["collections"] == [models]
+    assert sorted(zot.lib(GROUP).items[g]["collections"]) == sorted([gmodels, gbench])
+    assert sorted(zot.lib(PERSONAL).items[p]["collections"]) == sorted(
+        [env.folders["models"], env.folders["benchmarks"]]
+    )
+    assert zot.lib(GROUP).items[env.group_item(b)]["collections"] == [gmodels]
+    starts = [e for e in env.log_events() if e["event"] == "run_start"]
+    assert starts[-1]["zotero"] == "10.0.9" and starts[-1]["schema"] == "44"
 
 
 # 13

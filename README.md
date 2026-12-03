@@ -25,6 +25,10 @@ Zotero's own sync moves the changes to and from zotero.org.
 | Group          | It exists, and you can edit its items and files. Create it on zotero.org.                 |
 | System         | macOS or Linux. Python 3.11 or later (uv or pipx installs it for you).                    |
 
+zotpair supports Zotero 10 and later, through version 3 of the local API.
+It is tested on Zotero 10.0.9.
+Each log records the Zotero version and the schema version of the run.
+
 ## Installation
 
 Install zotpair as a tool: it gets its own environment, and the `zotpair` command goes on your `PATH`.

@@ -253,7 +253,11 @@ class FakeZotero:
             return httpx.Response(
                 200,
                 text="Nothing to see here.",
-                headers={"Zotero-Server-ID": self.server_id, "X-Zotero-Version": "10.0.9"},
+                headers={
+                    "Zotero-Server-ID": self.server_id,
+                    "X-Zotero-Version": "10.0.9",
+                    "Zotero-Schema-Version": "44",
+                },
             )
         if path == "users/0/groups":
             return self._json(

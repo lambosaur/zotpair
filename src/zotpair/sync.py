@@ -203,7 +203,7 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
         log_id = session.id if session else stamp()
         run = (session.runs + 1) if session else 1
         log = RunLog(folder / "logs", log_id, run)
-        log.event("run_start", pair=name, execute=execute)
+        log.event("run_start", pair=name, execute=execute, **api.versions)
         if lock.stale:
             log.event("warning", message=lock.stale)
         try:

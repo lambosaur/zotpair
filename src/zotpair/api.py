@@ -71,6 +71,7 @@ class LocalApi:
         self.client = client or httpx.Client(base_url=BASE_URL, timeout=60.0)
         self.server_id: str | None = None
         self.key: str | None = None
+        self.versions: dict[str, str] = {}  # Zotero app and schema versions, for the logs
 
     # ---- reads ----
 
@@ -98,6 +99,10 @@ class LocalApi:
                 "zotpair needs Zotero 10 or later."
             )
         self.server_id = str(server_id)
+        self.versions = {
+            "zotero": response.headers.get("X-Zotero-Version", "unknown"),
+            "schema": response.headers.get("Zotero-Schema-Version", "unknown"),
+        }
         return self.server_id
 
     def get_json(self, path: str, params: dict[str, str] | None = None) -> Any:  # noqa: ANN401

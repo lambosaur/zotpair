@@ -691,7 +691,13 @@ class Planner:
     def fresh_pair(self, match: ItemMatch, p: Item, g: Item) -> None:
         """Bring two newly matched items together: no snapshot, so no side wins alone."""
         if self.mirror and not self.same_place(p, g):
-            self.location_conflict(p, g)
+            # Put both copies in the folders of both sides: nothing is lost, nothing to ask.
+            p_refs = [Ref("personal", k) for k in sorted(p.folders)]
+            g_refs = [Ref("group", k) for k in sorted(g.folders)]
+            p_refs += self.map_folders("group", g.folders)
+            g_refs += self.map_folders("personal", p.folders)
+            self.set_folders("personal", p, list(dict.fromkeys(p_refs)), "add the group folders")
+            self.set_folders("group", g, list(dict.fromkeys(g_refs)), "add the personal folders")
         self.sync_pair(match, p, g, None, None, folders=False)
 
     def location_conflict(self, p: Item, g: Item) -> None:
