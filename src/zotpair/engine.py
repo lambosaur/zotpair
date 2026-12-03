@@ -463,7 +463,8 @@ class Planner:
         detach = []
         if force:
             for item in self._folder_empty_after(side, key):
-                if item.key in tree.items:
+                # Items that never cross are not written: Zotero removes the folder from them.
+                if item.key in tree.items and self.eligible(item):
                     detach.append(item.key)
                     rest = [
                         Ref(side, k)
@@ -784,6 +785,14 @@ class Planner:
         keys = match.group if side == "group" else [match.personal]
         target = next((tree.items[k] for k in keys if k in tree.items), None)
         refs = self.map_folders(other(side), source.folders)
+        if target is not None and not self.eligible(target):
+            # A private copy (for example a standalone note without the shared tag): never write it.
+            self.plan.warnings.append(
+                f"The {side} copy {target.key} does not cross any more (private, or a type "
+                f"that is not synced); zotpair keeps it and copies {source.key} as a new item."
+            )
+            self.create(side, source, replaces=target.key)
+            return
         if target is not None:
             self.set_folders(side, target, refs, "back into the tree")
             if target.trashed:

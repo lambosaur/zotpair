@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
-from zotpair.errors import ApiError, PreconditionFailed
+from zotpair.errors import ApiError, PreconditionFailed, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import (
@@ -45,6 +45,9 @@ from zotpair.plan import (
 from zotpair.state import ItemMatch, KeyPair, PendingCreate, State
 
 A = TypeVar("A", bound=Action)
+# Keys that a field update must never carry: the applier sets them itself, after the guard checks.
+RESERVED = {"key", "version", "collections", "deleted", "parentItem", "tags", "relations", "itemType"}
+NOTE_FIELDS = {"note", "tags"}
 T = TypeVar("T")
 
 
@@ -298,6 +301,12 @@ class Applier:
                 for action in chunk:
                     what = f'update item {action.key} "{action.title}"'
                     self.guard.item(side, action.key, what)
+                    reserved = sorted(RESERVED & set(action.fields))
+                    if reserved:
+                        raise WriteGuardError(
+                            f"Write guard: {what} carries the reserved fields {reserved}. "
+                            "Nothing more was written."
+                        )
                     obj: dict[str, Any] = {"key": action.key, "version": action.version}
                     obj.update(action.fields)
                     if action.folders is not None:
@@ -368,6 +377,12 @@ class Applier:
                     self.guard.item(side, change.key, f"update note {change.key}")
                     obj: dict[str, Any] = {"key": change.key, "version": change.version}
                     if isinstance(change, UpdateNote):
+                        extra = sorted(set(change.data) - NOTE_FIELDS)
+                        if extra:
+                            raise WriteGuardError(
+                                f"Write guard: update of note {change.key} carries the fields "
+                                f"{extra}. Nothing more was written."
+                            )
                         obj.update(change.data)
                     else:
                         obj["deleted"] = 1

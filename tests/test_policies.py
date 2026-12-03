@@ -183,3 +183,39 @@ def test_cli_init_refuses_existing_pair(env: Env, tmp_path: Path) -> None:
         assert "already exists" in str(exc)
     else:
         raise AssertionError("init must refuse an existing pair")
+
+
+def test_private_note_text_never_reaches_group_on_restore(env: Env) -> None:
+    zot = env.zot
+    note = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    copy = env.group_item(note)
+    zot.edit(PERSONAL, note, tags=[], note="<p>my private thoughts</p>")
+    zot.edit(GROUP, copy, note="<p>plan, edited by the group</p>")
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    texts = [d["note"] for d in zot.lib(GROUP).items.values() if d["itemType"] == "note"]
+    assert "<p>my private thoughts</p>" not in texts
+    assert zot.lib(PERSONAL).items[note]["note"] == "<p>my private thoughts</p>"
+    assert zot.lib(PERSONAL).items[note]["tags"] == []
+
+
+def test_forced_delete_never_writes_personal_attachments(env: Env) -> None:
+    zot = env.zot
+    bench = env.folders["benchmarks"]
+    zot.add_item(PERSONAL, [bench], **article("Crossing", DOI="10.1/c"))
+    loose = zot.add_item(
+        PERSONAL, [bench], itemType="attachment", linkMode="imported_file", title="Loose"
+    )
+    private = zot.add_item(PERSONAL, [bench], itemType="note", note="<p>private</p>")
+    first_sync(env)
+    zot.lib(GROUP).collections.pop(zot.collection_by_name(GROUP, "benchmarks"))
+    zot.lib(PERSONAL).collections[bench].update(name="bench2", version=99)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    planned = " ".join(env.output)
+    assert loose not in planned and private not in planned

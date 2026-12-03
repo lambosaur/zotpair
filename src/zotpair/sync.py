@@ -294,7 +294,7 @@ def _run(
     store = KeyStore(home(), server_id)
     ensure_key(api, store, console.interactive, console.say, console.wait)
     state.zotero_server_id = server_id
-    guard = WriteGuard(pair.libraries, trees, plan.items)
+    guard = WriteGuard(pair.cfg, trees, plan.notes)
     applier = Applier(
         api,
         pair.libraries,

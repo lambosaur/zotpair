@@ -6,43 +6,61 @@ The local key has no scope, so zotpair checks each write before it sends it.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 from zotpair.api import Library
+from zotpair.config import Config
 from zotpair.errors import WriteGuardError
-from zotpair.model import GROUP_ROOT, SIDES, Side, Tree
-from zotpair.state import ItemMatch
+from zotpair.model import GROUP_ROOT, NEVER_CROSS, SIDES, Side, Tree, tag_names
+from zotpair.state import KeyPair
 
 
 class WriteGuard:
-    """Allow writes only to the trees, the review folders, and objects created in this run."""
+    """Allow writes only to the trees, the review folders, and objects created in this run.
+
+    Items: top-level items that may cross (not attachments or annotations; a standalone note only
+    while it carries the shared tag). Child notes: shared or paired notes. Attachments: only those
+    created in this run.
+    """
 
     def __init__(
-        self, libraries: dict[Side, Library], trees: dict[Side, Tree], matches: list[ItemMatch]
+        self,
+        cfg: Config,
+        trees: dict[Side, Tree],
+        note_pairs: list[KeyPair],
     ) -> None:
-        self.libraries = libraries
+        self.prefixes: dict[Side, str] = {"personal": "users/0", "group": f"groups/{cfg.group_id}"}
         self.folders: dict[Side, set[str]] = {}
         self.items: dict[Side, set[str]] = {}
         self.roots: dict[Side, str] = {}
+        prefix = cfg.note_tag_prefix
+
+        def shared(data: dict[str, Any]) -> bool:
+            return any(t.startswith(prefix) for t in tag_names(data))
+
         for side in SIDES:
             tree = trees[side]
             self.roots[side] = tree.root
             self.folders[side] = set(tree.folders) | set(tree.review_keys)
             if tree.root != GROUP_ROOT:
                 self.folders[side].add(tree.root)
-            keys = set(tree.items)
+            paired = {getattr(pair, side) for pair in note_pairs}
+            keys: set[str] = set()
             for item in tree.items.values():
-                keys |= set(item.notes)
-                keys |= {a.key for a in item.attachments}
+                if item.item_type in NEVER_CROSS:
+                    continue
+                if item.item_type == "note" and not shared(item.data):
+                    continue
+                keys.add(item.key)
+                keys |= {k for k, n in item.notes.items() if shared(n.data) or k in paired}
             self.items[side] = keys
-        self.items["personal"] |= {m.personal for m in matches}
-        self.items["group"] |= {k for m in matches for k in m.group}
 
     def library(self, side: Side, lib: Library) -> None:
-        """Check that a write goes to the library of its side."""
-        if self.libraries[side].prefix != lib.prefix:
+        """Check that a write goes to the library of its side, as the config names it."""
+        if self.prefixes[side] != lib.prefix:
             raise WriteGuardError(
                 f"Write guard: a {side} write targets {lib.prefix}, not "
-                f"{self.libraries[side].prefix}. Nothing more was written."
+                f"{self.prefixes[side]}. Nothing more was written."
             )
 
     def folder(self, side: Side, key: str | None, what: str) -> None:
