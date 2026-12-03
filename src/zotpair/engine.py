@@ -465,6 +465,7 @@ class Planner:
                     self.set_folders(
                         side, item, rest or [Ref(side, tree.root)], f'leave folder "{tree.path(key)}"'
                     )
+        # The pair stays until the delete is written, so a stop before it keeps the intent.
         self.plan.actions.append(
             DeleteFolder(
                 side=side,
@@ -472,10 +473,9 @@ class Planner:
                 version=tree.folders[key].version,
                 path=tree.path(key),
                 detach=detach,
+                pair=pair,
             )
         )
-        if pair in self.plan.folders:
-            self.plan.folders.remove(pair)
 
     def _plan_review_folders(self) -> None:
         for side in SIDES:
@@ -875,12 +875,16 @@ class Planner:
             if gone_base is None or live_changed:
                 self._note_conflict(pair, p_note, g_note)
             else:
+                # The pair stays until the note is in the trash (see Applier._notes).
                 self.plan.actions.append(
                     TrashNote(
-                        side=live_side, key=live.key, version=live.version, title=plain(live.html)
+                        side=live_side,
+                        key=live.key,
+                        version=live.version,
+                        title=plain(live.html),
+                        pair=pair,
                     )
                 )
-                self.plan.notes.remove(pair)
         for side in SIDES:
             for key, note in notes[side].items():
                 if key not in handled and self._note_pair(side, key) is None:
@@ -936,10 +940,13 @@ class Planner:
         elif winner is None and loser is not None:
             self.plan.actions.append(
                 TrashNote(
-                    side=loser_side, key=loser.key, version=loser.version, title=plain(loser.html)
+                    side=loser_side,
+                    key=loser.key,
+                    version=loser.version,
+                    title=plain(loser.html),
+                    pair=pair,
                 )
             )
-            self.plan.notes.remove(pair)
         elif winner is not None:
             self.plan.notes.remove(pair)
             parent_tree = self.trees[other(loser_side)]

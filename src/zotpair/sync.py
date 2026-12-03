@@ -138,7 +138,10 @@ def print_plan(plan: Plan, console: Console, execute: bool) -> None:
             console.say(f"  {' ' * len(conflict.type)}  group    {dict(conflict.group)}")
 
 
-def _write_conflicts(pair: Pair, state: State, plan: Plan, run: int, log: RunLog) -> Path:
+def _write_conflicts(
+    pair: Pair, state: State, plan: Plan, run: int, log: RunLog
+) -> tuple[Path, Path | None]:
+    """Write a new conflicts file. Return its path and the path of the file it replaces."""
     session = state.session or Session(id=log.session, conflicts_file=None)
     old_ids = {r.fingerprint: r.id for r in session.conflicts}
     next_id = max(old_ids.values(), default=0) + 1
@@ -169,13 +172,14 @@ def _write_conflicts(pair: Pair, state: State, plan: Plan, run: int, log: RunLog
     name = f"conflicts_{stamp()}.yaml"
     path = pair.folder / name
     conflicts.write(path, pair.name, session.id, entries)
+    old = None
     if session.conflicts_file and session.conflicts_file != name:
-        (pair.folder / session.conflicts_file).unlink(missing_ok=True)
+        old = pair.folder / session.conflicts_file
     session.conflicts = sorted(records, key=lambda r: r.id)
     session.conflicts_file = name
     session.runs = run
     state.session = session
-    return path
+    return path, old
 
 
 def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
@@ -265,10 +269,12 @@ def _run(
 
     if plan.conflicts:
         if execute:
-            path = _write_conflicts(pair, state, plan, run, log)
+            path, replaced = _write_conflicts(pair, state, plan, run, log)
             state.zotero_server_id = server_id
             state.last_run = {"time": iso(), "result": "conflicts", "conflicts": len(plan.conflicts)}
             state.save(state_path)
+            if replaced is not None:  # only after the save: state.json never names a missing file
+                replaced.unlink(missing_ok=True)
             log.event("run_end", result="conflicts", exit=int(Exit.CONFLICTS))
             raise ConflictsOpen(
                 f"Stopped on {len(plan.conflicts)} conflicts. Nothing was written to either library. "
@@ -305,12 +311,15 @@ def _run(
         log.event("choice", fingerprint=conflict.fingerprint, type=conflict.type, choice=choice)
     after = read_trees(api, pair, state)
     state.snapshot = build_snapshot(pair.cfg, state, after)
+    done_file = None
     if state.session is not None:
         if state.session.conflicts_file:
-            (pair.folder / state.session.conflicts_file).unlink(missing_ok=True)
+            done_file = pair.folder / state.session.conflicts_file
         state.session = None
     state.last_run = {"time": iso(), "result": "ok", "written": written}
     state.save(state_path)
+    if done_file is not None:  # only after the save: state.json never names a missing file
+        done_file.unlink(missing_ok=True)
     log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
     logs.prune(pair.folder / "logs", pair.cfg.logs_keep, protect=log.session)
     console.say(f"Done: {written} objects written.")

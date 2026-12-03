@@ -144,6 +144,7 @@ class TrashNote(Action):
     key: str = ""
     version: int = 0
     title: str = ""
+    pair: KeyPair | None = None  # dropped from the note matches once the note is in the trash
     phase: ClassVar[int] = 6
     verb: ClassVar[str] = "trash note"
 
@@ -194,6 +195,7 @@ class DeleteFolder(Action):
     version: int = 0
     path: str = ""
     detach: list[str] = field(default_factory=list)  # items to take out first (forced delete)
+    pair: KeyPair | None = None  # dropped from the folder matches once the folder is deleted
     phase: ClassVar[int] = 9
     verb: ClassVar[str] = "delete folder"
 

@@ -291,6 +291,8 @@ class Applier:
                 self._post(side, "items", objects, create=False)
                 for change in chunk_changes:
                     verb = "update_note" if isinstance(change, UpdateNote) else "trash_note"
+                    if isinstance(change, TrashNote) and change.pair in self.state.notes:
+                        self.state.notes.remove(change.pair)
                     self._logged(side, verb, item=change.key)
                 self.save()
 
