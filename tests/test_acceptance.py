@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.conftest import GROUP, KEY, PAIR, PERSONAL, Env, make_pdf
-from tests.fake_zotero import FakeZotero
+from tests.fake_zotero import SERVER_ID, FakeZotero
 from tests.test_lock import HOLD_WITH_PAIRLOCK, holder
 from zotpair.api import LocalApi
 from zotpair.errors import Exit
@@ -462,15 +462,15 @@ def test_fallback_key_file_and_revoked_key(env: Env, tmp_path: Path) -> None:
     zot.authorize_answers.append((200, {"key": "a" * 32, "remember": True}))
     assert env.sync(interactive=True) == Exit.OK, env.output
     key_file = env.home / "local_key"
-    assert key_file.read_text().strip() == "a" * 32
+    assert key_file.read_text() == f"{SERVER_ID} {'a' * 32}\n"
     assert (key_file.stat().st_mode & 0o777) == 0o600
-    assert any("No keyring backend" in line for line in env.output)
+    assert any("no keyring backend is available" in line for line in env.output)
     # Revoke all keys in Zotero: the next write gets 401, and zotpair asks again.
     zot.api_keys.clear()
     zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
     zot.authorize_answers.append((200, {"key": "b" * 32, "remember": True}))
     assert env.sync(interactive=True) == Exit.OK, env.output
-    assert key_file.read_text().strip() == "b" * 32
+    assert key_file.read_text() == f"{SERVER_ID} {'b' * 32}\n"
     assert len(zot.top_items(GROUP)) == 2
 
 
@@ -561,7 +561,7 @@ def test_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert init_pair("new", api, console, lambda _label, _options: next(picks)) == Exit.OK
     text = (tmp_path / "pairs" / "new" / "config.yaml").read_text()
     assert f'collection: "{a}"' in text and "id: 111" in text
-    assert (tmp_path / "local_key").read_text().strip() == KEY
+    assert (tmp_path / "local_key").read_text() == f"{SERVER_ID} {KEY}\n"
     with pytest.raises(Exception, match="already exists"):
         init_pair("new", api, console, lambda _label, _options: 0)
     assert run_sync("new", False, LocalApi(client=zot.client()), console) == Exit.OK

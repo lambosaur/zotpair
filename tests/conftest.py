@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import keyring
+import keyring.backend
+import keyring.errors
 import pikepdf
 import pytest
 from keyring.backends import fail
@@ -122,6 +124,43 @@ class Env:
             if source in match.group:
                 return match.personal
         raise KeyError(source)
+
+
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    """An OS keyring in memory. `fail` makes get, set or delete raise like a locked keyring."""
+
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()  # type: ignore[no-untyped-call]
+        self.store: dict[tuple[str, str], str] = {}
+        self.fail: set[str] = set()
+
+    def _check(self, operation: str) -> None:
+        if operation in self.fail:
+            raise keyring.errors.KeyringLocked(f"{operation} refused: keyring locked")
+
+    def get_password(self, service: str, username: str) -> str | None:
+        self._check("get")
+        return self.store.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self._check("set")
+        self.store[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        self._check("delete")
+        if (service, username) not in self.store:
+            raise keyring.errors.PasswordDeleteError("no such password")
+        del self.store[(service, username)]
+
+
+@pytest.fixture
+def memory_keyring() -> MemoryKeyring:
+    """Use an in-memory OS keyring for one test."""
+    backend = MemoryKeyring()
+    keyring.set_keyring(backend)
+    return backend
 
 
 @pytest.fixture(autouse=True)

@@ -132,10 +132,22 @@ folder mirroring, tag and note prefixes, metadata policy
 ## Scheduling
 
 zotpair has no scheduler.
-Run `zotpair sync <pair> --execute` from cron, launchd or a systemd timer,
-after one run in a terminal.
-In a job without a desktop session, the OS keyring may be unavailable:
-zotpair then uses the fallback file `local_key` and prints a warning.
+Run `zotpair sync <pair> --execute` from cron, launchd or a systemd timer.
+
+A job without a desktop session often cannot open the OS keyring.
+For such a job, keep the key in the file `local_key`
+(mode 0600)
+instead: set `ZOTPAIR_KEY_STORE=file` for the first run in a terminal, which asks Zotero for the key,
+and in the job.
+
+```sh
+ZOTPAIR_KEY_STORE=file zotpair sync panorama --execute     # once, in a terminal
+# crontab:
+0 * * * * ZOTPAIR_KEY_STORE=file /home/me/.local/bin/zotpair sync panorama --execute
+```
+
+The file holds one line per Zotero database. zotpair also uses it when no keyring backend exists,
+and then prints a warning at each run.
 
 ## Development
 

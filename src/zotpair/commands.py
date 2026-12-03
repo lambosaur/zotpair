@@ -7,7 +7,7 @@ from collections.abc import Callable
 from zotpair import config, yamlio
 from zotpair.api import Library, LocalApi
 from zotpair.auth import KeyStore, authorize
-from zotpair.errors import ConfigError, Exit, MissingError
+from zotpair.errors import AuthorizationError, ConfigError, Exit, MissingError
 from zotpair.paths import ensure_dir, home, pair_dir, write_private
 from zotpair.state import State
 from zotpair.sync import Console
@@ -86,7 +86,10 @@ def status(name: str, console: Console) -> Exit:
     say(f"Matches: {len(state.items)} items, {len(state.folders)} folders, {len(state.notes)} notes.")
     if state.zotero_server_id:
         store = KeyStore(home(), state.zotero_server_id)
-        stored = "stored" if store.get() else "not stored"
+        try:
+            stored = "stored" if store.get() else "not stored"
+        except AuthorizationError as exc:
+            stored = str(exc)
         say(f"Key: {stored}; storage: {store.location()}.")
     else:
         say("Key: unknown until the first `sync --execute`.")

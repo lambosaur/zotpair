@@ -323,7 +323,7 @@ def run_sync(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
         return _sync_once(name, execute, api, console)
     except KeyRejected:
         if api.server_id is not None:
-            KeyStore(home(), api.server_id).delete()
+            KeyStore(home(), api.server_id).delete()  # raises if the keyring refuses: no retry
         api.key = None
         console.say("Zotero rejected the stored key (it was revoked?). zotpair asks for a new one.")
         return _sync_once(name, execute, api, console)
