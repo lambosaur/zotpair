@@ -216,6 +216,10 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
         cfg = load(folder / "config.yaml")
         state_path = folder / "state.json"
         state = State.load(state_path)
+        if state.last_run:
+            console.say(f"Last run: {state.last_run.get('time')}, {state.last_run.get('result')}.")
+        else:
+            console.say("Last run: none with --execute.")
         session = state.session
         log_id = session.id if session else stamp()
         run = (session.runs + 1) if session else 1
@@ -253,6 +257,12 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
             message = f"Internal error: {type(exc).__name__}: {exc}. Log: {log.path}"
             _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
             raise InternalError(message) from exc
+        finally:
+            # Every run prunes old logs, dry runs included; the log of this session stays.
+            try:
+                logs.prune(folder / "logs", cfg.logs_keep, protect=log.session)
+            except OSError as exc:
+                console.say(f"Warning: zotpair could not remove old logs ({exc}).")
 
 
 def _run(
@@ -358,7 +368,7 @@ def _run(
         return Exit.OK
 
     store = KeyStore(home(), server_id)
-    ensure_key(api, store, console.interactive, console.say, console.wait)
+    ensure_key(api, store, console.interactive, console.say, console.wait, pair.name)
     state.zotero_server_id = server_id
     guard = WriteGuard(pair.cfg, trees, plan.notes)
     applier = Applier(
@@ -397,10 +407,6 @@ def _run(
     if done_file is not None:  # only after the save: state.json never names a missing file
         done_file.unlink(missing_ok=True)
     log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
-    try:
-        logs.prune(pair.folder / "logs", pair.cfg.logs_keep, protect=log.session)
-    except OSError as exc:
-        console.say(f"Warning: zotpair could not remove old logs ({exc}).")
     if applier.warnings:
         console.say(f"Done with {applier.warnings} warnings: {written} objects written.")
     else:

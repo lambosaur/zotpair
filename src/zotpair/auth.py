@@ -167,12 +167,17 @@ def authorize(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
+    pair: str = "<pair>",
 ) -> str:
-    """Run the authorization flow and store the key. Return the key."""
+    """Run the authorization flow and store the key. Return the key.
+
+    Raises:
+        AuthorizationError: no terminal, the dialog was denied, or a one-write key was given.
+    """
     if not interactive:
         raise AuthorizationError(
             "No local key is stored, and this run has no terminal to ask for one. "
-            "Run `zotpair sync <pair> --execute` once in a terminal."
+            f"Run `zotpair sync {pair} --execute` once in a terminal."
         )
     say(notice(store))
     wait()
@@ -197,11 +202,12 @@ def ensure_key(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
+    pair: str = "<pair>",
 ) -> str:
     """Return the stored key, or run the authorization flow if there is none."""
     key = store.get()
     if key is None:
-        key = authorize(api, store, interactive, say, wait)
+        key = authorize(api, store, interactive, say, wait, pair)
     else:
         warning = store.file_warning()
         if warning:

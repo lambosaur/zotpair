@@ -20,7 +20,6 @@ from zotpair.errors import (
     ApiError,
     AuthorizationError,
     KeyRejected,
-    MissingError,
     PreconditionFailed,
     WriteOutcomeUnknown,
     ZoteroUnavailable,
@@ -138,7 +137,10 @@ class LocalApi:
         while url is not None:
             response = self._send("GET", url, params=query)
             if response.status_code == 404:
-                raise MissingError(f"Not found in Zotero: {path}.")
+                raise ApiError(
+                    f"Not found in Zotero: {path} (HTTP 404). An object may have been deleted "
+                    "during the run: run the sync again."
+                )
             if response.status_code != 200:
                 raise ApiError(
                     f"GET {path} returned HTTP {response.status_code}: {response.text[:200]}"

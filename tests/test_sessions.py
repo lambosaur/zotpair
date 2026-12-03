@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from tests.conftest import GROUP, PERSONAL, Env
@@ -172,3 +173,117 @@ def test_conflict_entry_says_not_shared(env: Env) -> None:
     zot.edit(GROUP, env.group_item(note), note="<p>plan, edited</p>")
     assert env.sync() == Exit.CONFLICTS
     assert "state: not shared" in env.conflicts_file().read_text()
+
+
+def test_folder_404_during_run_is_api_error(env: Env) -> None:
+    zot = env.zot
+    models = env.folders["models"]
+    original = zot.handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if f"/collections/{models}/items" in str(request.url):
+            zot.lib(PERSONAL).collections.pop(models, None)  # deleted during the run
+        return original(request)
+
+    zot.handle = handle  # type: ignore[method-assign]
+    assert env.sync(execute=False) == Exit.ERROR
+    assert "Not found in Zotero" in env.output[-1]
+
+
+def test_dry_runs_prune_logs(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    import itertools
+
+    from zotpair import sync
+
+    counter = itertools.count()
+    monkeypatch.setattr(sync, "stamp", lambda *_a: f"2026-12-03T10{next(counter):04d}")
+    env.configure("keep: 30", "keep: 2")
+    for _ in range(4):
+        assert env.sync(execute=False) == Exit.OK
+    assert len(list((env.pair_dir / "logs").glob("*.jsonl"))) == 2
+
+
+def test_sync_prints_last_run(env: Env) -> None:
+    first_sync(env)
+    assert env.sync(execute=False) == Exit.OK
+    assert env.output[0].startswith("Last run: ") and ", ok." in env.output[0]
+
+
+def test_init_deny_writes_nothing(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from tests.fake_zotero import FakeZotero
+    from zotpair.api import LocalApi
+    from zotpair.commands import init_pair
+    from zotpair.errors import AuthorizationError
+    from zotpair.sync import Console
+
+    home = Path(str(tmp_path))
+    monkeypatch.setenv("ZOTPAIR_HOME", str(home))
+    zot = FakeZotero()
+    zot.add_collection(PERSONAL, "A")
+    zot.authorize_answers.append((403, {"denied": True}))
+    console = Console(say=lambda _m: None, interactive=True)
+    with pytest.raises(AuthorizationError):
+        init_pair("new", LocalApi(client=zot.client()), console, lambda _l, _o: 0)
+    assert not (home / "pairs" / "new").exists()
+
+
+def test_status_after_init_shows_key(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from tests.conftest import KEY
+    from tests.fake_zotero import FakeZotero
+    from zotpair.api import LocalApi
+    from zotpair.commands import init_pair, status
+    from zotpair.sync import Console
+
+    monkeypatch.setenv("ZOTPAIR_HOME", str(Path(str(tmp_path))))
+    zot = FakeZotero()
+    zot.add_collection(PERSONAL, "A")
+    zot.authorize_answers.append((200, {"key": KEY, "remember": True}))
+    console = Console(say=lambda _m: None, interactive=True)
+    init_pair("new", LocalApi(client=zot.client()), console, lambda _l, _o: 0)
+    lines: list[str] = []
+    status("new", Console(say=lines.append))
+    assert any(line.startswith("Key: stored") for line in lines)
+
+
+def test_no_terminal_message_names_pair(env: Env) -> None:
+    (env.home / "local_key").unlink()
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    assert env.sync(interactive=False) == Exit.ZOTERO
+    assert "zotpair sync test --execute" in env.output[-1]
+
+
+def test_unresolved_folder_names_folder(tmp_path: object) -> None:
+    from pathlib import Path
+
+    from tests.test_guard import LIBS, guard, trees
+    from zotpair.api import LocalApi
+    from zotpair.apply import Applier
+    from zotpair.errors import ApiError
+    from zotpair.logs import RunLog
+    from zotpair.plan import CreateFolder, Plan, Ref
+    from zotpair.state import State
+
+    applier = Applier(
+        LocalApi(),
+        LIBS,
+        trees(),
+        Plan(items=[], folders=[], notes=[]),
+        State(),
+        guard(),
+        RunLog(Path(str(tmp_path)), "t", 1),
+        save=lambda: None,
+        warn=lambda _m: None,
+    )
+    orphan = CreateFolder(
+        side="group",
+        source=Ref("personal", "SUB00001"),
+        name="sub",
+        parent=Ref("personal", "NOPE0001"),
+        path="P/x/sub",
+    )
+    with pytest.raises(ApiError, match="P/x/sub"):
+        applier._create_folders([orphan])

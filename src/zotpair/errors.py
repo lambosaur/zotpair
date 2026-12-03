@@ -39,6 +39,10 @@ class ApiError(ZotpairError):
     """The local API gave an unexpected response."""
 
 
+class UnresolvedRef(ApiError):
+    """A folder or item of the other side has no counterpart yet."""
+
+
 class PreconditionFailed(ApiError):
     """An object changed between the read and the write (HTTP 412)."""
 

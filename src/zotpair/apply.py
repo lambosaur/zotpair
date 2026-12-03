@@ -16,7 +16,7 @@ import pikepdf
 
 from zotpair import pdf
 from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
-from zotpair.errors import ApiError, PreconditionFailed, WriteGuardError
+from zotpair.errors import ApiError, PreconditionFailed, UnresolvedRef, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import (
@@ -97,7 +97,7 @@ class Applier:
         for pair in self.state.folders:
             if getattr(pair, side) == key:
                 return str(getattr(pair, other(side)))
-        raise ApiError(f"No {other(side)} folder matches {side} folder {key}.")
+        raise UnresolvedRef(f"No {other(side)} folder matches {side} folder {key}.")
 
     def folder_key(self, ref: Ref, side: Side) -> str | None:
         """Return the key of a folder on `side`. None is the group library root."""
@@ -244,11 +244,15 @@ class Applier:
             for action in pending:
                 try:
                     parent = self.folder_key(action.parent, action.side) if action.parent else None
-                except ApiError:
+                except UnresolvedRef:
                     continue
                 ready.append((action, parent))
             if not ready:
-                raise ApiError("Folder parents cannot be resolved. Run `zotpair sync` again.")
+                paths = ", ".join(f'"{a.path}"' for a in pending)
+                raise ApiError(
+                    f"zotpair cannot find the parent folder of {paths}. Nothing more was written. "
+                    "This is a bug of zotpair: please report it with the log of this run."
+                )
             for side in SIDES:
                 batch = [(a, p) for a, p in ready if a.side == side]
                 for chunk in _chunks(batch):

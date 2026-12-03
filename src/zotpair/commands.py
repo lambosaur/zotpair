@@ -17,7 +17,10 @@ Choose = Callable[[str, list[str]], int]
 
 
 def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exit:
-    """Create `pairs/NAME/config.yaml` from the choices of the user. Write nothing to Zotero."""
+    """Create `pairs/NAME/config.yaml` from the choices of the user, and ask Zotero for a key.
+
+    It writes nothing to the libraries. If the authorization fails, it writes no file.
+    """
     folder = pair_dir(name)
     if folder.exists():
         raise ConfigError(
@@ -37,19 +40,20 @@ def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exi
     index = choose("Group", [f"{g['data']['name']}  ({g['id']})" for g in groups])
     group = groups[index]
     text = config.render(pkey, ppath, int(group["id"]), str(group["data"]["name"]))
+    store = KeyStore(home(), server_id)
+    if store.get() is None:  # first the key: if Zotero refuses, nothing is written
+        authorize(api, store, console.interactive, console.say, console.wait, name)
+        console.say("Key stored.")
     ensure_dir(folder)
     write_private(folder / "config.yaml", text)
+    State(zotero_server_id=server_id).save(folder / "state.json")
     console.say(f"Created {folder / 'config.yaml'}.")
-    store = KeyStore(home(), server_id)
-    if store.get() is None:
-        authorize(api, store, console.interactive, console.say, console.wait)
-        console.say("Key stored.")
     console.say(f"Next: run `zotpair sync {name}` to see the plan (dry run).")
     return Exit.OK
 
 
 def status(name: str, console: Console) -> Exit:
-    """Print the state of a pair. Read files only; write nothing."""
+    """Print the state of a pair. Read files and the keyring; write nothing."""
     folder = pair_dir(name)
     if not (folder / "config.yaml").is_file():
         raise ConfigError(
