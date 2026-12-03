@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -36,8 +38,8 @@ def test_other_write_status_is_api_error() -> None:
 
 def test_failed_code_other_than_412() -> None:
     handler = answer(200, successful={}, failed={"0": {"code": 400, "message": "bad"}})
-    with pytest.raises(ApiError, match="code 400"):
-        api_with(handler).post_objects(Library.personal(), "items", [{"key": "A"}])
+    result = api_with(handler).post_objects(Library.personal(), "items", [{"key": "A"}])
+    assert result.failed == {0: {"code": 400, "message": "bad"}}
 
 
 def test_ping_without_server_id() -> None:
@@ -61,3 +63,38 @@ def test_client_ignores_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         monkeypatch.setenv(name, "http://proxy.invalid:9")
     assert LocalApi().client.trust_env is False
+
+
+def test_unknown_index_is_api_error() -> None:
+    handler = answer(200, successful={"0": {"key": "AAAAAAAA", "version": 2}})
+    with pytest.raises(ApiError, match="no result for"):
+        api_with(handler).post_objects(Library.personal(), "items", [{"a": 1}, {"b": 2}])
+
+
+def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
+    from tests.test_guard import LIBS, guard, trees
+    from zotpair.api import WriteResult
+    from zotpair.apply import Applier
+    from zotpair.logs import RunLog
+    from zotpair.plan import Plan
+    from zotpair.state import State
+
+    class Stub(LocalApi):
+        def post_objects(
+            self, lib: Library, kind: str, objects: list[dict[str, Any]], token: str | None = None
+        ) -> WriteResult:
+            return WriteResult(successful={0: {"key": "AAAAAAAA"}}, unchanged={1: "BBBBBBBB"})
+
+    applier = Applier(
+        Stub(),
+        LIBS,
+        trees(),
+        Plan(items=[], folders=[], notes=[]),
+        State(),
+        guard(),
+        RunLog(tmp_path, "t", 1),
+        save=lambda: None,
+        warn=lambda _m: None,
+    )
+    applier._post("personal", "items", [{"key": "AAAAAAAA"}, {"key": "BBBBBBBB"}], create=False)
+    assert applier.written == 1

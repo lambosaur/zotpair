@@ -89,3 +89,55 @@ def test_conflicts_file_deleted_after_state_save(env: Env, monkeypatch: pytest.M
     with pytest.raises(OSError, match="disk full"):
         env.sync()
     assert path.exists()
+
+
+def reject_once(prefix: str, title: str, code: int) -> object:
+    done: list[bool] = []
+
+    def reject(lib: str, _index: int, obj: dict[str, object]) -> int | None:
+        if lib == prefix and obj.get("title") == title and not done:
+            done.append(True)
+            return code
+        return None
+
+    return reject
+
+
+def title_only(env: Env, count: int) -> list[str]:
+    return [env.zot.add_item(PERSONAL, [env.root], **article(f"Item {n}")) for n in range(count)]
+
+
+def test_partial_create_batch_is_recorded(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 3)
+    env.zot.reject = reject_once(GROUP, "Item 1", 409)  # type: ignore[assignment]
+    assert env.sync() == Exit.ERROR
+    assert "wrote 2 of 3" in env.output[-1]
+    assert len(env.state().items) == 2
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 3
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_412_in_second_batch_keeps_first(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 60)
+    env.zot.reject = reject_once(GROUP, "Item 55", 412)  # type: ignore[assignment]
+    assert env.sync() == Exit.ERROR
+    assert "changed in Zotero" in env.output[-1]
+    assert len(env.state().items) == 59
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_zotero_quits_between_batches(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 60)
+    env.zot.write_count = 0
+    env.zot.fail_at = 2
+    assert env.sync() == Exit.ZOTERO
+    assert len(env.state().items) == 50
+    env.zot.fail_at = None
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60

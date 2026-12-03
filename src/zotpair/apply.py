@@ -11,8 +11,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
-from zotpair.api import BATCH, Library, LocalApi, write_token
-from zotpair.errors import ApiError
+from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
+from zotpair.errors import ApiError, PreconditionFailed
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
@@ -107,12 +107,36 @@ class Applier:
 
     def _post(
         self, side: Side, kind: str, objects: list[dict[str, Any]], create: bool
-    ) -> dict[int, dict[str, Any]]:
+    ) -> WriteResult:
         lib = self.libs[side]
         self.guard.library(side, lib)
         result = self.api.post_objects(lib, kind, objects, write_token() if create else None)
-        self.written += len(objects)
-        return result.successful
+        self.written += len(result.successful)
+        return result
+
+    def _raise_failed(
+        self, side: Side, kind: str, objects: list[dict[str, Any]], result: WriteResult
+    ) -> None:
+        """Stop on the first failed object, after the caller recorded the successful ones."""
+        if not result.failed:
+            return
+        index, info = min(result.failed.items())
+        obj = objects[index]
+        label = obj.get("key") or obj.get("title") or obj.get("name") or index
+        done = len(result.successful) + len(result.unchanged)
+        written = (
+            f"Zotero wrote {done} of {len(objects)} objects of this batch; zotpair recorded them."
+        )
+        prefix = self.libs[side].prefix
+        if info.get("code") == 412:
+            raise PreconditionFailed(
+                f"{kind} {label} in {prefix} changed in Zotero after zotpair read it. "
+                f"{written} Run the sync again."
+            )
+        raise ApiError(
+            f"Write of {kind} {label} in {prefix} failed "
+            f"(code {info.get('code')}): {info.get('message')}. {written}"
+        )
 
     def _logged(self, side: Side, action: str, **fields: Any) -> None:  # noqa: ANN401
         self.log.event("write", side=side, action=action, **fields)
@@ -158,9 +182,11 @@ class Applier:
                     objects: list[dict[str, Any]] = [
                         {"name": a.name, "parentCollection": p or False} for a, p in chunk
                     ]
-                    done = self._post(side, "collections", objects, create=True)
+                    result = self._post(side, "collections", objects, create=True)
                     for index, (action, _) in enumerate(chunk):
-                        key = str(done[index]["key"])
+                        if index not in result.successful:
+                            continue
+                        key = str(result.successful[index]["key"])
                         self.guard.created_folder(side, key)
                         if action.source is None:
                             self.review[side] = key
@@ -170,6 +196,7 @@ class Applier:
                             self.state.folders.append(KeyPair(key, action.source.key))
                         self._logged(side, "create_folder", folder=key, path=action.path)
                     self.save()
+                    self._raise_failed(side, "collections", objects, result)
             done_actions = {id(a) for a, _ in ready}
             pending = [a for a in pending if id(a) not in done_actions]
 
@@ -187,10 +214,12 @@ class Applier:
                         self.guard.folder(side, parent, f'move folder "{action.path}"')
                         obj["parentCollection"] = parent or False
                     objects.append(obj)
-                self._post(side, "collections", objects, create=False)
-                for action in chunk:
-                    self._logged(side, "update_folder", folder=action.key, to=action.to)
+                result = self._post(side, "collections", objects, create=False)
+                for index, action in enumerate(chunk):
+                    if index not in result.failed:
+                        self._logged(side, "update_folder", folder=action.key, to=action.to)
                 self.save()
+                self._raise_failed(side, "collections", objects, result)
 
     def _record_created_item(self, action: CreateItem, key: str) -> None:
         assert action.source is not None  # noqa: S101 - set by the planner
@@ -216,14 +245,17 @@ class Applier:
                     collections = self._collections(side, action.folders, [])
                     self.guard.membership(side, [], collections, f'create item "{action.title}"')
                     objects.append({**action.data, "collections": collections})
-                done = self._post(side, "items", objects, create=True)
+                result = self._post(side, "items", objects, create=True)
                 for index, action in enumerate(chunk):
-                    key = str(done[index]["key"])
+                    if index not in result.successful:
+                        continue
+                    key = str(result.successful[index]["key"])
                     self.guard.created_item(side, key)
                     self._record_created_item(action, key)
                     source = action.source.key if action.source else None
                     self._logged(side, "create", item=key, source=source, to=action.where)
                 self.save()
+                self._raise_failed(side, "items", objects, result)
 
     def _update_items(self, updates: list[UpdateItem]) -> None:
         for side in SIDES:
@@ -245,10 +277,12 @@ class Applier:
                     if action.restore:
                         obj["deleted"] = 0
                     objects.append(obj)
-                self._post(side, "items", objects, create=False)
-                for action in chunk:
-                    self._logged(side, "update", item=action.key, changes=action.changes)
+                result = self._post(side, "items", objects, create=False)
+                for index, action in enumerate(chunk):
+                    if index not in result.failed:
+                        self._logged(side, "update", item=action.key, changes=action.changes)
                 self.save()
+                self._raise_failed(side, "items", objects, result)
 
     def _notes(
         self, creates: list[CreateNote], updates: list[UpdateNote], trashes: list[TrashNote]
@@ -261,9 +295,11 @@ class Applier:
                     parent = self.item_key(action.parent, side)
                     self.guard.item(side, parent, f'create note "{action.title}"')
                     objects.append({**action.data, "parentItem": parent})
-                done = self._post(side, "items", objects, create=True)
+                result = self._post(side, "items", objects, create=True)
                 for index, action in enumerate(chunk):
-                    key = str(done[index]["key"])
+                    if index not in result.successful:
+                        continue
+                    key = str(result.successful[index]["key"])
                     self.guard.created_item(side, key)
                     assert action.source is not None  # noqa: S101 - set by the planner
                     pair = (
@@ -274,6 +310,7 @@ class Applier:
                     self.state.notes.append(pair)
                     self._logged(side, "create_note", item=key, source=action.source.key)
                 self.save()
+                self._raise_failed(side, "items", objects, result)
             changes: list[UpdateNote | TrashNote] = [
                 *(a for a in updates if a.side == side),
                 *(a for a in trashes if a.side == side),
@@ -288,13 +325,16 @@ class Applier:
                     else:
                         obj["deleted"] = 1
                     objects.append(obj)
-                self._post(side, "items", objects, create=False)
-                for change in chunk_changes:
+                result = self._post(side, "items", objects, create=False)
+                for index, change in enumerate(chunk_changes):
+                    if index in result.failed:
+                        continue
                     verb = "update_note" if isinstance(change, UpdateNote) else "trash_note"
                     if isinstance(change, TrashNote) and change.pair in self.state.notes:
                         self.state.notes.remove(change.pair)
                     self._logged(side, verb, item=change.key)
                 self.save()
+                self._raise_failed(side, "items", objects, result)
 
     def _uploads(self, uploads: list[UploadPdf]) -> None:
         for action in uploads:
@@ -331,8 +371,9 @@ class Applier:
                     "filename": action.filename,
                     "tags": [],
                 }
-                done = self._post("group", "items", [attachment], create=True)
-                key = str(done[0]["key"])
+                result = self._post("group", "items", [attachment], create=True)
+                self._raise_failed("group", "items", [attachment], result)
+                key = str(result.successful[0]["key"])
                 self.guard.created_item("group", key)
                 self.api.upload_file(self.libs["group"], key, stripped, action.filename)
                 self._logged(
@@ -353,10 +394,13 @@ class Applier:
                     new = list(dict.fromkeys([*action.keep_collections, review]))
                     self.guard.membership(side, self._old_collections(side, action.key), new, what)
                     objects.append({"key": action.key, "version": action.version, "collections": new})
-                self._post(side, "items", objects, create=False)
-                for action in chunk:
+                result = self._post(side, "items", objects, create=False)
+                for index, action in enumerate(chunk):
+                    if index in result.failed:
+                        continue
                     self._logged(side, "review", item=action.key, reason=action.reason)
                 self.save()
+                self._raise_failed(side, "items", objects, result)
 
     def _delete_folders(self, deletes: list[DeleteFolder]) -> None:
         for action in deletes:

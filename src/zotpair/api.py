@@ -56,6 +56,7 @@ class WriteResult:
 
     successful: dict[int, dict[str, Any]] = field(default_factory=dict)
     unchanged: dict[int, str] = field(default_factory=dict)
+    failed: dict[int, dict[str, Any]] = field(default_factory=dict)  # index -> {code, message}
     library_version: int | None = None
 
 
@@ -220,7 +221,11 @@ class LocalApi:
     def post_objects(
         self, lib: Library, kind: str, objects: list[dict[str, Any]], token: str | None = None
     ) -> WriteResult:
-        """Create or update up to 50 items or collections. Updates carry `key` and `version`."""
+        """Create or update up to 50 items or collections. Updates carry `key` and `version`.
+
+        Zotero writes the valid objects of a batch and reports the others in `failed`:
+        the caller records the successful ones before it stops on a failure.
+        """
         if not objects:
             return WriteResult()
         if len(objects) > BATCH:
@@ -231,19 +236,6 @@ class LocalApi:
         response = self._send("POST", f"{lib.prefix}/{kind}", json=objects, headers=headers)
         self._check_write(response, f"Write of {len(objects)} {kind} in {lib.prefix}")
         body = response.json()
-        failed = body.get("failed") or {}
-        for index, info in failed.items():
-            obj = objects[int(index)]
-            label = obj.get("key") or obj.get("title") or obj.get("name") or index
-            if info.get("code") == 412:
-                raise PreconditionFailed(
-                    f"{kind} {label} in {lib.prefix} changed in Zotero after zotpair read it. "
-                    "Nothing more was written. Run the sync again."
-                )
-            raise ApiError(
-                f"Write of {kind} {label} in {lib.prefix} failed "
-                f"(code {info.get('code')}): {info.get('message')}"
-            )
         version_header = response.headers.get("Last-Modified-Version")
         result = WriteResult(library_version=int(version_header) if version_header else None)
         for index, value in (body.get("successful") or {}).items():
@@ -252,6 +244,15 @@ class LocalApi:
             result.successful.setdefault(int(index), {"key": key})
         for index, key in (body.get("unchanged") or {}).items():
             result.unchanged[int(index)] = key
+        for index, info in (body.get("failed") or {}).items():
+            result.failed[int(index)] = info
+        answered = set(result.successful) | set(result.unchanged) | set(result.failed)
+        missing = [i for i in range(len(objects)) if i not in answered]
+        if missing:
+            raise ApiError(
+                f"Zotero's answer to a write of {len(objects)} {kind} in {lib.prefix} "
+                f"gives no result for objects {missing}. Run the sync again."
+            )
         return result
 
     def delete_collection(self, lib: Library, key: str, version: int) -> None:
