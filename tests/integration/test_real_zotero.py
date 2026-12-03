@@ -160,3 +160,30 @@ def test_dry_run_reads_real_trees(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     write_private(tmp_path / "pairs" / "it" / "config.yaml", text)
     lines: list[str] = []
     assert run_sync("it", False, LocalApi(), Console(say=lines.append)) in (Exit.OK, Exit.CONFLICTS)
+
+
+def test_full_object_update_accepted(real: Real) -> None:
+    """zotpair sends the whole item as read (without dateModified), with its changes."""
+    key = real.create("items", article("zotpair it: full update"))
+    data = real.get(key)
+    full = {k: v for k, v in data.items() if k != "dateModified"}
+    result = real.api.post_objects(
+        real.group, "items", [{**full, "key": key, "version": data["version"], "pages": "3"}]
+    )
+    assert not result.failed, result.failed
+    after = real.get(key)
+    assert (after["title"], after["volume"], after["pages"]) == ("zotpair it: full update", "7", "3")
+
+
+def test_collection_update_name_and_parent(real: Real) -> None:
+    """zotpair updates a collection with its name and parent only."""
+    key = real.create("collections", {"name": "zotpair it: folder"})
+    version = {c["key"]: c["version"] for c in real.api.collections(real.group)}[key]
+    result = real.api.post_objects(
+        real.group,
+        "collections",
+        [{"key": key, "version": version, "name": "zotpair it: renamed", "parentCollection": False}],
+    )
+    assert not result.failed, result.failed
+    names = {c["key"]: c["data"]["name"] for c in real.api.collections(real.group)}
+    assert names[key] == "zotpair it: renamed"
