@@ -182,7 +182,11 @@ class LocalApi:
         return result
 
     def items_by_key(self, lib: Library, keys: list[str]) -> list[dict[str, Any]]:
-        """Return the items with these keys, trashed ones included. Missing keys are left out."""
+        """Return the items with these keys, trashed ones included. Missing keys are left out.
+
+        `items?itemKey=...` ignores `includeTrashed` (Zotero 10.0.9) and also returns children,
+        so the keys it does not return are read one by one: `items/<key>` returns trashed items.
+        """
         found: list[dict[str, Any]] = []
         for start in range(0, len(keys), BATCH):
             chunk = keys[start : start + BATCH]
@@ -191,6 +195,16 @@ class LocalApi:
                     f"{lib.prefix}/items", {"itemKey": ",".join(chunk), "includeTrashed": "1"}
                 )
             )
+        seen = {obj["key"] for obj in found}
+        for key in keys:
+            if key in seen:
+                continue
+            response = self._send("GET", f"{lib.prefix}/items/{key}")
+            if response.status_code == 404:
+                continue  # deleted for good
+            if response.status_code != 200:
+                raise ApiError(f"GET {lib.prefix}/items/{key} returned HTTP {response.status_code}.")
+            found.append(response.json())
         return found
 
     def children(self, lib: Library, key: str) -> list[dict[str, Any]]:

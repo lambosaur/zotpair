@@ -353,3 +353,21 @@ def test_change_during_run_crosses_next_run(env: Env) -> None:
     zot.before_write = None
     first_sync(env)
     assert zot.tags(PERSONAL, b) == ["shared:during"]
+
+
+def test_restore_finds_trashed_copy_outside_the_tree(env: Env) -> None:
+    zot = env.zot
+    shared_root = zot.add_collection(GROUP, "SHARED")
+    elsewhere = zot.add_collection(GROUP, "elsewhere")
+    env.configure("collection: null", f"collection: {shared_root}")
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.edit(GROUP, g, collections=[elsewhere])
+    zot.trash(GROUP, g)
+    first_sync(env)  # the personal item goes to the review folder
+    zot.edit(PERSONAL, p, collections=[env.root])  # the user brings it back
+    first_sync(env)
+    assert env.group_item(p) == g  # restored, not created again
+    assert not zot.lib(GROUP).items[g].get("deleted")
+    assert shared_root in zot.lib(GROUP).items[g]["collections"]

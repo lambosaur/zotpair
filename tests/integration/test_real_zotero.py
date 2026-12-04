@@ -40,7 +40,7 @@ class Real:
         return key
 
     def get(self, key: str) -> dict[str, Any]:
-        (found,) = self.api.items_by_key(self.group, [key])
+        found: dict[str, Any] = self.api.get_json(f"{self.group.prefix}/items/{key}")
         data: dict[str, Any] = found["data"]
         return data
 
@@ -140,9 +140,19 @@ def test_collection_delete_cascade(real: Real) -> None:
     assert parent not in keys and child not in keys
 
 
-def test_empty_citation_key_accepted(real: Real) -> None:
+def test_empty_citation_key_filled_by_zotero(real: Real) -> None:
+    """zotpair never copies a citation key; Zotero 10 gives the new item a key of its own."""
     key = real.create("items", {**article("zotpair it: citation key"), "citationKey": ""})
-    assert real.get(key).get("citationKey", "") == ""
+    assert real.get(key).get("citationKey")
+
+
+def test_item_key_lookup_finds_trashed_items(real: Real) -> None:
+    """`items?itemKey=` skips trashed items; zotpair reads those one by one."""
+    key = real.create("items", article("zotpair it: trashed lookup"))
+    version = real.get(key)["version"]
+    real.api.post_objects(real.group, "items", [{"key": key, "version": version, "deleted": 1}])
+    (found,) = [o for o in real.api.items_by_key(real.group, [key]) if o["key"] == key]
+    assert found["data"].get("deleted")
 
 
 def test_dry_run_reads_real_trees(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

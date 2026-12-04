@@ -6,18 +6,20 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 
 ## Checked on Zotero 10.0.9
 
-| Fact                                                                                                                                    | How checked             |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `GET /api/` answers with headers `Zotero-Server-ID`, `X-Zotero-Version`, `Zotero-Schema-Version` (44), `Zotero-API-Version: 3`.         | Request                 |
-| `GET users/0/groups` lists the groups with `id` and `data.name`.                                                                        | Request                 |
-| `collections/<key>/items?includeTrashed=1` returns the items of the collection, their child items, and trashed items.                   | Request                 |
-| A trashed item has `data.deleted: true` and keeps its `collections`.                                                                    | Request                 |
-| There is no `deleted` endpoint (`users/0/deleted` returns 404). zotpair compares key lists instead.                                     | Request                 |
-| A merge keeps `dc:replaces: [<URI of the trashed item>]` on the **kept** item. The trashed item has no relation (no `dc:isReplacedBy`). | Request on a real merge |
-| The native citation key field is `citationKey`. Some items still have a `Citation Key:` line in `Extra`.                                | Request                 |
-| `PMID` and `PMCID` are native fields of journal articles.                                                                               | Request                 |
-| A PDF file attachment has `linkMode: imported_url` or `imported_file`; `items/<key>/file/view/url` returns its `file://` URL.           | Request                 |
-| There is no `collections/trash` endpoint (404).                                                                                         | Request                 |
+| Fact                                                                                                                                                                  | How checked                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `GET /api/` answers with headers `Zotero-Server-ID`, `X-Zotero-Version`, `Zotero-Schema-Version` (44), `Zotero-API-Version: 3`.                                       | Request                            |
+| `GET users/0/groups` lists the groups with `id` and `data.name`.                                                                                                      | Request                            |
+| `collections/<key>/items?includeTrashed=1` returns the items of the collection, their child items, and trashed items.                                                 | Request                            |
+| A trashed item has `data.deleted: true` and keeps its `collections`.                                                                                                  | Request                            |
+| There is no `deleted` endpoint (`users/0/deleted` returns 404). zotpair compares key lists instead.                                                                   | Request                            |
+| A merge keeps `dc:replaces: [<URI of the trashed item>]` on the **kept** item. The trashed item has no relation (no `dc:isReplacedBy`).                               | Request on a real merge            |
+| The native citation key field is `citationKey`. Some items still have a `Citation Key:` line in `Extra`.                                                              | Request                            |
+| `PMID` and `PMCID` are native fields of journal articles.                                                                                                             | Request                            |
+| A PDF file attachment has `linkMode: imported_url` or `imported_file`; `items/<key>/file/view/url` returns its `file://` URL.                                         | Request                            |
+| There is no `collections/trash` endpoint (404).                                                                                                                       | Request                            |
+| `items?itemKey=...` ignores `includeTrashed`: trashed items are not returned. It also returns the children of the listed items. `items/<key>` returns a trashed item. | Request                            |
+| Writes: partial update, 412 per object in `failed`, `deleted: 0`, upload flow, whole-object update, collection update, collection delete with its subcollections.     | `tests/integration/` on 2026-12-04 |
 
 ## From the documentation, not yet checked with a write
 
@@ -36,14 +38,16 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 `ZOTPAIR_IT_GROUP=<id> pixi run pytest -m integration`.
 Run it before the first real sync, then tick the points that pass.
 
-- [ ] Multi-object `POST` with `key` and `version` patches
-      or replaces objects. zotpair sends whole objects, so both answers are safe.
-- [ ] A failed precondition of one object comes back in `failed` with code 412.
-- [ ] `"deleted": 0` restores an item from the trash.
-- [ ] An attachment item created in a group, then its file upload,
-      reaches the group storage after Zotero syncs.
+- [x] Multi-object `POST` with `key` and `version` patches objects
+  (partial objects keep the other fields).
+  zotpair sends whole objects anyway; whole objects are accepted too.
+- [x] A failed precondition of one object comes back in `failed` with code 412;
+      the other objects are written.
+- [x] `"deleted": 0` restores an item from the trash.
+- [x] An attachment item can be created in a group and its file uploaded through the local API.
+- [ ] That file reaches the group storage on zotero.org after Zotero syncs.
 - [ ] The answer when you have no file-edit right in the group
       (group permissions are not in the local metadata).
 - [ ] A trashed collection: does it disappear from `collections`, or does it carry `deleted: true`?
-- [ ] Zotero 10 accepts an empty `citationKey` on a new item.
+- [x] An empty `citationKey` on a new item is accepted, and Zotero fills in a key of its own.
 - [ ] `keyring` on a headless Linux session and in a cron job (no session bus).

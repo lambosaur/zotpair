@@ -305,9 +305,19 @@ class FakeZotero:
         if rest == ["items"]:
             items = list(lib.items.values())
             if "itemKey" in query:
+                # As Zotero 10.0.9: the items and their children, never trashed ones
+                # (includeTrashed is ignored with itemKey).
                 wanted = set(query["itemKey"].split(","))
-                items = [d for d in items if d["key"] in wanted]
+                listed = [d for d in items if d["key"] in wanted and not d.get("deleted")]
+                keys = {d["key"] for d in listed}
+                kids = [d for d in items if d.get("parentItem") in keys and not d.get("deleted")]
+                return self._json([self._obj(lib, d) for d in listed + kids])
             return self._json([self._obj(lib, d) for d in items if visible(d)])
+        if len(rest) == 2 and rest[0] == "items" and rest[1] != "trash":
+            item = lib.items.get(rest[1])  # one item, trashed or not
+            if item is None:
+                return httpx.Response(404, text="Not found")
+            return self._json(self._obj(lib, item))
         if len(rest) == 3 and rest[0] == "items" and rest[2] == "children":
             kids = [d for d in lib.items.values() if d.get("parentItem") == rest[1]]
             return self._json([self._obj(lib, d) for d in kids if visible(d)])
