@@ -1,0 +1,8 @@
+# Allowed words for the `typos` spell checker, with what each one is.
+
+[default.extend-words]
+# PDF dictionary key of the annotations of a page
+Annots = "Annots"
+
+[files]
+extend-exclude = ["pixi.lock", "tests/data/"]

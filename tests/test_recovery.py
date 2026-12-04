@@ -1,0 +1,373 @@
+"""A run that stops early, or a lost answer, leaves state.json in a state the next run repairs."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.conftest import GROUP, PERSONAL, Env
+from tests.fake_zotero import FakeZotero
+from tests.test_acceptance import article, first_sync
+from zotpair.errors import Exit
+from zotpair.state import State
+
+
+def concurrent_edit_of(key: str) -> object:
+    def hook(fake: FakeZotero, count: int) -> None:
+        if count == 1:
+            fake.edit(GROUP, key, abstractNote="edited by a collaborator during the run")
+
+    return hook
+
+
+def test_stop_before_trash_keeps_note_pair(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    note = zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    zot.edit(PERSONAL, note, tags=[])  # unshare: the group copy goes to the trash in phase 6
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:y"}])  # phase 3 update of g, which fails
+    zot.before_write = concurrent_edit_of(g)  # type: ignore[assignment]
+    zot.write_count = 0
+    assert env.sync() == Exit.ERROR
+    assert len(env.state().notes) == 1
+    zot.before_write = None
+    first_sync(env)
+    assert zot.children(GROUP, g, "note") == []
+    assert len(zot.children(PERSONAL, p, "note")) == 1
+
+
+def test_stop_before_delete_keeps_folder_pair(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    gbench = zot.collection_by_name(GROUP, "benchmarks")
+    zot.lib(PERSONAL).collections.pop(env.folders["benchmarks"])
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:y"}])
+    zot.before_write = concurrent_edit_of(g)  # type: ignore[assignment]
+    zot.write_count = 0
+    assert env.sync() == Exit.ERROR
+    assert any(pair.group == gbench for pair in env.state().folders)
+    zot.before_write = None
+    first_sync(env)
+    assert gbench not in zot.lib(GROUP).collections
+    assert [c["name"] for c in zot.lib(PERSONAL).collections.values()].count("benchmarks") == 0
+
+
+def test_folder_conflict_delete_choice_does_not_recreate(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    gmodels = zot.collection_by_name(GROUP, "models")
+    zot.lib(GROUP).collections.pop(gmodels)
+    zot.lib(PERSONAL).collections[env.folders["models"]].update(name="models2", version=99)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    names = {c["name"] for lib in (PERSONAL, GROUP) for c in zot.lib(lib).collections.values()}
+    assert "models2" not in names
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_conflicts_file_deleted_after_state_save(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    zot = env.zot
+    first_sync(env)
+    zot.add_item(PERSONAL, [env.root], **article("Same title"))
+    zot.add_item(GROUP, [], **article("Same title"))
+    assert env.sync() == Exit.CONFLICTS
+    path = env.conflicts_file()
+    env.choose({1: "same"})
+    original = State.save
+
+    def failing_save(self: State, target: object) -> None:
+        if self.session is None:
+            raise OSError("disk full")
+        original(self, target)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(State, "save", failing_save)
+    assert env.sync() == Exit.ERROR
+    assert "Internal error: OSError: disk full" in env.output[-1]
+    assert path.exists()
+
+
+def reject_once(prefix: str, title: str, code: int) -> object:
+    done: list[bool] = []
+
+    def reject(lib: str, _index: int, obj: dict[str, object]) -> int | None:
+        if lib == prefix and obj.get("title") == title and not done:
+            done.append(True)
+            return code
+        return None
+
+    return reject
+
+
+def title_only(env: Env, count: int) -> list[str]:
+    return [env.zot.add_item(PERSONAL, [env.root], **article(f"Item {n}")) for n in range(count)]
+
+
+def test_partial_create_batch_is_recorded(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 3)
+    env.zot.reject = reject_once(GROUP, "Item 1", 409)  # type: ignore[assignment]
+    assert env.sync() == Exit.ERROR
+    assert "wrote 2 of 3" in env.output[-1]
+    assert len(env.state().items) == 2
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 3
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_412_in_second_batch_keeps_first(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 60)
+    env.zot.reject = reject_once(GROUP, "Item 55", 412)  # type: ignore[assignment]
+    assert env.sync() == Exit.ERROR
+    assert "changed in Zotero" in env.output[-1]
+    assert len(env.state().items) == 59
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_zotero_quits_between_batches(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 60)
+    env.zot.write_count = 0
+    env.zot.fail_at = 2
+    assert env.sync() == Exit.ZOTERO
+    assert len(env.state().items) == 50
+    env.zot.fail_at = None
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60
+
+
+def lose_next_write(env: Env) -> None:
+    env.zot.write_count = 0
+    env.zot.lose_response_at = 1
+
+
+def test_lost_answer_message_and_exit_4(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 1)
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    assert "lost the answer to a write" in env.output[-1]
+
+
+def shared_note_after_lost_answer(
+    env: Env, text: str = "<p>Key idea one</p>"
+) -> tuple[str, str, str]:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    note = zot.add_note(PERSONAL, p, text, ["shared:x"])
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    return p, env.group_item(p), note
+
+
+def test_lost_note_batch_no_duplicate(env: Env) -> None:
+    p, g, _ = shared_note_after_lost_answer(env)
+    first_sync(env)
+    assert len(env.zot.children(GROUP, g, "note")) == 1
+    assert len(env.state().notes) == 1
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_lost_title_only_items_no_duplicate(env: Env) -> None:
+    first_sync(env)
+    keys = title_only(env, 60)
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    env.zot.lose_response_at = None
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 60
+    assert sorted(m.personal for m in env.state().items) == sorted(keys)
+
+
+def test_source_note_edited_after_crash_pairs_and_updates(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    env.zot.edit(PERSONAL, note, note="<p>Key idea one, edited</p>")
+    first_sync(env)
+    assert [n["note"] for n in env.zot.children(GROUP, g, "note")] == ["<p>Key idea one, edited</p>"]
+
+
+def test_copy_edited_after_crash_pairs_by_similarity(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    (copy,) = env.zot.children(GROUP, g, "note")
+    env.zot.edit(GROUP, copy["key"], note="<p>Key idea one!</p>")
+    # Paired by similarity: no known base, so different texts are a conflict, not an overwrite.
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: content" in env.conflicts_file().read_text()
+    assert len(env.zot.children(GROUP, g, "note")) == 1
+    assert env.zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one</p>"
+
+
+def test_no_similar_copy_creates_again_and_warns(env: Env) -> None:
+    p, g, note = shared_note_after_lost_answer(env)
+    (copy,) = env.zot.children(GROUP, g, "note")
+    env.zot.edit(GROUP, copy["key"], note="<p>Something completely different</p>")
+    first_sync(env)
+    assert len(env.zot.children(GROUP, g, "note")) == 2
+    assert any(note in line and "creates it again" in line for line in env.output)
+
+
+def test_journal_entries_removed_after_success(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 3)
+    first_sync(env)
+    assert env.state().pending_creates == []
+
+
+def test_state_schema_1_loads(tmp_path: object) -> None:
+    import json
+    from pathlib import Path
+
+    path = Path(str(tmp_path)) / "state.json"
+    data = json.loads(State().to_json())
+    data["schema"] = 1
+    data.pop("pending_creates", None)
+    path.write_text(json.dumps(data))
+    assert State.load(path).pending_creates == []
+
+
+@pytest.mark.parametrize("outside", ["personal", "group"])
+def test_restore_keeps_live_shared_notes(env: Env, outside: str) -> None:
+    zot = env.zot
+    shared_root = zot.add_collection(GROUP, "SHARED")
+    elsewhere = zot.add_collection(GROUP, "elsewhere")
+    env.configure("collection: null", f"collection: {shared_root}")
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    note = zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    (copy,) = zot.children(GROUP, g, "note")
+    if outside == "personal":
+        zot.edit(PERSONAL, p, collections=[env.outside])
+        zot.edit(GROUP, g, tags=[{"tag": "shared:keep"}])
+        winner = "group"
+    else:
+        zot.edit(GROUP, g, collections=[elsewhere])
+        zot.edit(PERSONAL, p, tags=[{"tag": "shared:keep"}])
+        winner = "personal"
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: winner})
+    first_sync(env)
+    assert not zot.lib(PERSONAL).items[note].get("deleted")
+    assert not zot.lib(GROUP).items[copy["key"]].get("deleted")
+
+
+def test_recreated_copy_has_no_stale_note_conflict(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.trash(GROUP, g)
+    first_sync(env)  # the personal item goes to the review folder
+    zot.erase(GROUP, copy["key"])
+    zot.erase(GROUP, g)
+    zot.edit(PERSONAL, p, collections=[env.root])  # the user brings it back: a new group copy
+    first_sync(env)
+    assert env.group_item(p) != g
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def standalone(env: Env) -> tuple[str, str]:
+    note = env.zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    return note, env.group_item(note)
+
+
+def test_standalone_note_untagged_copy_trashed(env: Env) -> None:
+    note, copy = standalone(env)
+    env.zot.edit(PERSONAL, note, tags=[])
+    first_sync(env)
+    assert env.zot.lib(GROUP).items[copy].get("deleted")
+    assert env.zot.lib(GROUP).items[copy]["collections"] == []
+
+
+def test_standalone_note_moved_out_copy_reviewed(env: Env) -> None:
+    note, copy = standalone(env)
+    env.zot.edit(PERSONAL, note, collections=[env.outside])
+    first_sync(env)
+    assert not env.zot.lib(GROUP).items[copy].get("deleted")
+    review = env.zot.collection_by_name(GROUP, "00_to_remove")
+    assert env.zot.lib(GROUP).items[copy]["collections"] == [review]
+
+
+def test_update_safe_with_replace_semantics(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", volume="7"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.replace_on_update = True
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:x"}])
+    zot.lib(PERSONAL).collections[env.folders["models"]].update(name="arch", version=99)
+    first_sync(env)
+    group = zot.lib(GROUP).items[g]
+    assert (group["title"], group["DOI"], group["volume"]) == ("Alpha", "10.1/a", "7")
+    assert zot.tags(GROUP, g) == ["shared:x"]
+    gmodels = zot.lib(GROUP).collections[zot.collection_by_name(GROUP, "arch")]
+    assert gmodels["parentCollection"] in (False, None)
+
+
+def test_forced_delete_two_writes_same_item_no_412(env: Env) -> None:
+    zot = env.zot
+    x = zot.add_item(PERSONAL, [env.folders["benchmarks"]], **article("X", DOI="10.1/x"))
+    first_sync(env)
+    gx = env.group_item(x)
+    gbench = zot.collection_by_name(GROUP, "benchmarks")
+    zot.lib(PERSONAL).collections.pop(env.folders["benchmarks"])  # x leaves the tree with it
+    zot.lib(GROUP).collections[gbench].update(name="bench2", version=99)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    first_sync(env)
+    review = zot.collection_by_name(GROUP, "00_to_remove")
+    assert zot.lib(GROUP).items[gx]["collections"] == [review]
+
+
+def test_change_during_run_crosses_next_run(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    gb = env.group_item(b)
+    zot.edit(PERSONAL, a, tags=[{"tag": "shared:x"}])  # one write in the next run
+
+    def collaborator(fake: FakeZotero, count: int) -> None:
+        if count == 1:  # after zotpair read both trees, before its first write
+            fake.edit(GROUP, gb, tags=[{"tag": "shared:during"}])
+
+    zot.before_write = collaborator
+    zot.write_count = 0
+    first_sync(env)
+    zot.before_write = None
+    first_sync(env)
+    assert zot.tags(PERSONAL, b) == ["shared:during"]
+
+
+def test_restore_finds_trashed_copy_outside_the_tree(env: Env) -> None:
+    zot = env.zot
+    shared_root = zot.add_collection(GROUP, "SHARED")
+    elsewhere = zot.add_collection(GROUP, "elsewhere")
+    env.configure("collection: null", f"collection: {shared_root}")
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.edit(GROUP, g, collections=[elsewhere])
+    zot.trash(GROUP, g)
+    first_sync(env)  # the personal item goes to the review folder
+    zot.edit(PERSONAL, p, collections=[env.root])  # the user brings it back
+    first_sync(env)
+    assert env.group_item(p) == g  # restored, not created again
+    assert not zot.lib(GROUP).items[g].get("deleted")
+    assert shared_root in zot.lib(GROUP).items[g]["collections"]

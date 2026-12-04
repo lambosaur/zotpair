@@ -1,0 +1,17 @@
+{
+  // Recommendations only.
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.mypy-type-checker",
+    "charliermarsh.ruff",
+    "renan-r-santos.pixi-code",
+    "rvben.rumdl",
+    "swellaby.workspace-config-plus",
+    "editorconfig.editorconfig",
+    "tekumara.typos-vscode",
+    "tamasfe.even-better-toml",
+    "redhat.vscode-yaml"
+  ],
+  "unwantedRecommendations": ["davidanson.vscode-markdownlint", "streetsidesoftware.code-spell-checker"]
+}

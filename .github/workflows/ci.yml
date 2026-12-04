@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # setuptools-scm reads the version from the tags.
+          fetch-depth: 0
+      - uses: prefix-dev/setup-pixi@v0.9.1
+        with:
+          environments: default py313
+      - run: pixi run check
+      - run: pixi run -e py313 test

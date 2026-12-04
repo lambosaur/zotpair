@@ -1,0 +1,230 @@
+"""Planner paths for notes, metadata fields and tags that the acceptance cases do not reach."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.conftest import GROUP, PERSONAL, Env
+from tests.test_acceptance import article, first_sync
+from zotpair.errors import Exit
+from zotpair.state import State
+
+
+def notes_of(env: Env, prefix: str, parent: str) -> list[str]:
+    return sorted(n["note"] for n in env.zot.children(prefix, parent, "note"))
+
+
+def matched_pair(env: Env, **fields: object) -> tuple[str, str]:
+    p = env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", **fields))
+    first_sync(env)
+    return p, env.group_item(p)
+
+
+def test_group_note_edit_reaches_personal(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    zot.add_note(PERSONAL, p, "<p>v1</p>", ["shared:x"])
+    first_sync(env)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.edit(GROUP, copy["key"], note="<p>v2</p>")
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == ["<p>v2</p>"]
+
+
+def test_group_note_removed_trashes_personal_copy(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    note = zot.add_note(GROUP, g, "<p>from group</p>", ["shared:x"])
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == ["<p>from group</p>"]
+    zot.trash(GROUP, note)
+    first_sync(env)
+    assert notes_of(env, PERSONAL, p) == []
+
+
+def test_note_content_conflict_both_edited(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    note = zot.add_note(PERSONAL, p, "<p>v1</p>", ["shared:x"])
+    first_sync(env)
+    (copy,) = zot.children(GROUP, g, "note")
+    zot.edit(PERSONAL, note, note="<p>mine</p>")
+    zot.edit(GROUP, copy["key"], note="<p>theirs</p>")
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: content" in env.conflicts_file().read_text()
+
+
+def test_fill_empty_personal_to_group(env: Env) -> None:
+    zot = env.zot
+    p, g = matched_pair(env)
+    zot.edit(PERSONAL, p, volume="12")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["volume"] == "12"
+
+
+def test_overwrite_personal_to_group(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["volume"] == "2"
+
+
+def test_extra_with_citation_key_on_update(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, extra="old")
+    zot.edit(GROUP, g, extra="old\nCitation Key: g2024")
+    first_sync(env)
+    zot.edit(PERSONAL, p, extra="new")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["extra"] == "new\nCitation Key: g2024"
+
+
+def test_content_choice_group(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    zot.edit(GROUP, g, volume="3")
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "group"})
+    first_sync(env)
+    assert zot.lib(PERSONAL).items[p]["volume"] == "3"
+
+
+def test_standalone_attachment_never_crosses(env: Env) -> None:
+    zot = env.zot
+    zot.add_item(
+        PERSONAL,
+        [env.root],
+        itemType="attachment",
+        linkMode="imported_file",
+        title="Loose PDF",
+        contentType="application/pdf",
+    )
+    first_sync(env)
+    assert zot.top_items(GROUP) == {}
+
+
+def test_standalone_note_edit_crosses(env: Env) -> None:
+    zot = env.zot
+    note = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    zot.edit(PERSONAL, note, note="<p>plan v2</p>")
+    first_sync(env)
+    notes = [d["note"] for d in zot.top_items(GROUP).values()]
+    assert notes == ["<p>plan v2</p>"]
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
+    zot = env.zot
+    p, g1 = matched_pair(env)
+    g2 = zot.add_item(GROUP, [], **article("Alpha (again)", DOI="10.1/a"))
+    if seen:
+        first_sync(env)  # g2 joins the match as a group duplicate
+    zot.merge(GROUP, keep=g2, gone=g1)
+    zot.edit(PERSONAL, p, tags=[{"tag": "shared:new"}])
+    first_sync(env)
+    assert env.state().items[0].group == [g2]
+    assert zot.tags(GROUP, g2) == ["shared:new"]
+
+
+def test_two_same_choices_one_personal_item(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    p = zot.add_item(PERSONAL, [env.root], **article("No identifier"))
+    g1 = zot.add_item(GROUP, [], **article("No identifier"))
+    g2 = zot.add_item(GROUP, [], **article("No identifier"))
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "same", 2: "same"})
+    first_sync(env)
+    assert sorted(env.state().items[0].group) == sorted([g1, g2])
+    assert env.state().items[0].personal == p
+    first_sync(env)
+    assert len(zot.top_items(PERSONAL)) == 1
+
+
+def test_bad_url_port_does_not_crash(env: Env) -> None:
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", url="http://example.com:abc/x"))
+    first_sync(env)
+    assert len(env.zot.top_items(GROUP)) == 1
+
+
+def test_field_missing_on_other_type_warns(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    g = zot.add_item(GROUP, [], itemType="preprint", title="Alpha", DOI="10.1/a")
+    first_sync(env)
+    zot.edit(PERSONAL, p, publicationTitle="Nature")
+    first_sync(env)
+    assert any("publicationTitle" in line and p in line and g in line for line in env.output)
+
+
+def test_new_empty_field_no_false_conflict(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env)
+    path = env.pair_dir / "state.json"
+    state = State.load(path)
+    for side, key in (("personal", p), ("group", g)):
+        state.snapshot[side].items[key].fields.pop("volume")  # as before a schema update
+    state.save(path)
+    zot.edit(GROUP, g, volume="5")
+    first_sync(env)
+    assert zot.lib(PERSONAL).items[p]["volume"] == "5"
+
+
+def test_citation_key_with_space_kept(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, extra="old")
+    zot.edit(GROUP, g, extra="old\nCitation Key : g2024")
+    first_sync(env)
+    zot.edit(PERSONAL, p, extra="new")
+    first_sync(env)
+    assert zot.lib(GROUP).items[g]["extra"] == "new\nCitation Key : g2024"
+
+
+def test_merge_of_two_matched_personal_items_keeps_state_loadable(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    ga, gb = env.group_item(a), env.group_item(b)
+    zot.merge(PERSONAL, keep=b, gone=a)
+    first_sync(env)
+    first_sync(env)  # state.json loads
+    (match,) = env.state().items
+    assert match.personal == b and sorted(match.group) == sorted([ga, gb])
+    assert any("duplicate" in line for line in env.output)
+
+
+def test_merge_of_two_matched_group_items_keeps_state_loadable(env: Env) -> None:
+    zot = env.zot
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    ga, gb = env.group_item(a), env.group_item(b)
+    zot.merge(GROUP, keep=gb, gone=ga)
+    first_sync(env)
+    assert any("duplicate" in line for line in env.output)
+    first_sync(env)  # state.json loads
+    assert sorted(m.group for m in env.state().items) == sorted([[ga], [gb]])
+    review = zot.collection_by_name(PERSONAL, "00_removed_in_group")
+    assert zot.lib(PERSONAL).items[a]["collections"] == [review]
+    assert len(zot.top_items(GROUP)) == 1
+
+
+def test_state_never_saved_invalid(tmp_path: object) -> None:
+    from pathlib import Path
+
+    from zotpair.state import ItemMatch
+
+    state = State(items=[ItemMatch("P1", ["G1"]), ItemMatch("P1", ["G2"])])
+    with pytest.raises(ValueError, match="P1"):
+        state.save(Path(str(tmp_path)) / "state.json")
