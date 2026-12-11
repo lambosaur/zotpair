@@ -140,7 +140,7 @@ folder mirroring, tag and note prefixes, metadata policy
 | Code | Meaning                                                                                                  |
 | ---- | -------------------------------------------------------------------------------------------------------- |
 | 0    | Run finished, with or without warnings (dry run: plan printed, no conflict).                             |
-| 1    | Error: config, write guard, unexpected Zotero response, internal error.                                  |
+| 1    | Error: config, write guard, unexpected Zotero response, internal error, or Ctrl-C (also at a prompt).    |
 | 2    | Conflicts: a choice is open, or the plan has conflicts (dry run: no file).                               |
 | 3    | Another run holds the lock.                                                                              |
 | 4    | Zotero not reachable, no key and no terminal, key refused or rejected twice, or another Zotero database. |

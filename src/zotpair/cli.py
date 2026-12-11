@@ -21,8 +21,16 @@ def make_api() -> LocalApi:
     return LocalApi()
 
 
+def _prompt(text: str, **options: Any) -> Any:  # noqa: ANN401 - the value of click.prompt
+    """Ask the user. Ctrl-C or end of input (click.Abort) stops the run as an interrupt."""
+    try:
+        return click.prompt(text, **options)
+    except click.Abort:
+        raise KeyboardInterrupt from None
+
+
 def _wait() -> None:
-    click.prompt("Press Enter to continue", default="", show_default=False)
+    _prompt("Press Enter to continue", default="", show_default=False)
 
 
 def _console(verbose: bool) -> Console:
@@ -37,7 +45,7 @@ def _choose(label: str, options: list[str]) -> int:
     click.echo(f"{label}:")
     for number, option in enumerate(options, start=1):
         click.echo(f"  {number:>3}  {option}")
-    number = click.prompt(f"{label} number", type=click.IntRange(1, len(options)))
+    number = _prompt(f"{label} number", type=click.IntRange(1, len(options)))
     return int(number) - 1
 
 

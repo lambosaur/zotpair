@@ -340,3 +340,48 @@ def test_unresolved_folder_names_folder(tmp_path: object) -> None:
     )
     with pytest.raises(ApiError, match="P/x/sub"):
         applier._create_folders([orphan])
+
+
+def test_abort_at_key_prompt_is_an_interrupt(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ctrl-C or end of input at "Press Enter" stops the run like Ctrl-C elsewhere."""
+    import click
+
+    from zotpair import cli
+    from zotpair.api import LocalApi
+    from zotpair.errors import ZotpairError
+    from zotpair.sync import Console, run_sync
+
+    def abort(*_args: object, **_kwargs: object) -> None:
+        raise click.Abort
+
+    monkeypatch.setattr(click, "prompt", abort)
+    (env.home / "local_key").unlink()
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    console = Console(say=env.output.append, interactive=True, wait=cli._wait)
+    with pytest.raises(ZotpairError) as caught:
+        run_sync("test", True, LocalApi(client=env.zot.client()), console)
+    assert str(caught.value).startswith("Interrupted. Log: ")
+    assert caught.value.exit_code == Exit.ERROR
+
+
+def test_abort_at_init_choice_is_an_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import click
+
+    from tests.fake_zotero import FakeZotero
+    from zotpair import cli
+    from zotpair.api import LocalApi
+
+    def abort(*_args: object, **_kwargs: object) -> None:
+        raise click.Abort
+
+    monkeypatch.setenv("ZOTPAIR_HOME", str(tmp_path))
+    zot = FakeZotero()
+    zot.add_collection(PERSONAL, "A")
+    monkeypatch.setattr(cli, "make_api", lambda: LocalApi(client=zot.client()))
+    monkeypatch.setattr(click, "prompt", abort)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["init", "new"])
+    assert caught.value.code == Exit.ERROR
+    assert capsys.readouterr().err == "Interrupted.\n"
