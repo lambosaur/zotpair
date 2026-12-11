@@ -45,6 +45,7 @@ If a formatter stops a commit, run `git add` and repeat the commit.
   They write to the group named in `ZOTPAIR_IT_GROUP`: use a test group that holds nothing you need,
   never a library in real use.
   An agent runs them only when the owner asks (`AGENTS.md`).
+  Run them before the first real sync, then tick the points that pass in `docs/zotero-local-api.md`.
   See `tests/integration/README.md`.
 - To try a whole sync by hand, use a test group, a test collection, and a separate `ZOTPAIR_HOME`,
   so that the test pair does not mix with your real pairs:
