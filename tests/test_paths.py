@@ -274,6 +274,32 @@ def test_forced_delete_keeps_the_planned_folders_of_an_item(env: Env) -> None:
     assert env.folders["models"] in zot.lib(PERSONAL).items[p]["collections"]
 
 
+def test_nested_forced_deletes_move_a_subfolder_once(env: Env) -> None:
+    # R2-04: F is matched before its parent A, so F's forced delete moves N first; one update of N.
+    zot = env.zot
+    f = zot.add_collection(PERSONAL, "F", env.root)
+    first_sync(env)
+    a = zot.add_collection(PERSONAL, "A", env.root)
+    first_sync(env)
+    zot.lib(PERSONAL).collections[f].update(parentCollection=a, version=99)
+    first_sync(env)
+    ga, gf = zot.collection_by_name(GROUP, "A"), zot.collection_by_name(GROUP, "F")
+    gn = zot.add_collection(GROUP, "N", gf)
+    zot.lib(GROUP).collections[ga].update(name="A2", version=99)
+    zot.lib(GROUP).collections[gf].update(name="F2", version=99)
+    zot.lib(PERSONAL).collections.pop(a)
+    zot.lib(PERSONAL).collections.pop(f)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal", 2: "personal"})
+    first_sync(env)
+    writes = [e for e in env.log_events() if e.get("action") == "update_folder"]
+    assert [e["folder"] for e in writes if e["folder"] == gn] == [gn]
+    assert folders_named(env, GROUP, "A2") == folders_named(env, GROUP, "F2") == []
+    assert zot.lib(GROUP).collections[gn]["parentCollection"] in (False, None)
+    p_n = zot.collection_by_name(PERSONAL, "N")
+    assert zot.lib(PERSONAL).collections[p_n]["parentCollection"] == env.root
+
+
 def test_move_into_new_folder_keeps_parent(env: Env) -> None:
     zot = env.zot
     first_sync(env)

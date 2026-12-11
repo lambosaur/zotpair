@@ -550,19 +550,20 @@ class Planner:
             while survivor in self.deleting[side] and survivor in tree.folders:
                 survivor = tree.folders[survivor].parent
             for sub in kept:
+                parent = self._parent_after(side, sub)
+                if parent != key and parent not in self.deleting[side]:
+                    continue
+                # A subfolder that stays moves up, out of the folder that goes.
+                # One update per folder: two updates in one batch would undo each other.
                 folder = tree.folders[sub]
-                if folder.parent == key or folder.parent in self.deleting[side]:
-                    # A subfolder that stays moves up, out of the folder that goes.
-                    self.plan.actions.append(
-                        UpdateFolder(
-                            side=side,
-                            key=sub,
-                            version=folder.version,
-                            parent=Ref(side, survivor),
-                            path=tree.path(sub),
-                            to=f"{tree.path(survivor)}/{folder.name}",
-                        )
+                move = self._folder_move(side, sub)
+                if move is None:
+                    move = UpdateFolder(
+                        side=side, key=sub, version=folder.version, path=tree.path(sub)
                     )
+                    self.plan.actions.append(move)
+                move.parent = Ref(side, survivor)
+                move.to = f"{tree.path(survivor)}/{move.name or folder.name}"
             for item in holders:
                 # Items that never cross are not written: Zotero removes the folder from them.
                 if item.key in tree.items and self.eligible(item):

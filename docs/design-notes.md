@@ -106,6 +106,8 @@ The user-facing rules are in `README.md`.
 ## Writes
 
 - Updates of one item (fields, folders, tags, restore) go in one write.
+- A folder gets at most one update in a run:
+  a forced delete that moves a subfolder up changes the update already planned for it.
 - Each update sends the whole object as zotpair read it, with the changes applied,
   so the result is the same whether Zotero patches or replaces objects.
   A later write of the same object in the run uses the version that the earlier write returned.
