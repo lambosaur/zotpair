@@ -198,7 +198,10 @@ def test_dry_run_with_conflicts_logs_events_and_writes_no_file(env: Env) -> None
     env.zot.add_item(GROUP, [], **article("Same title"))
     assert env.sync(execute=False) == Exit.CONFLICTS
     assert list(env.pair_dir.glob("conflicts_*.yaml")) == []
-    assert events(env, "conflict")
+    assert [e.get("dry_run") for e in events(env, "conflict")] == [True]
+    # The run with --execute logs the same event once, without dry_run.
+    assert env.sync() == Exit.CONFLICTS
+    assert [e.get("dry_run") for e in events(env, "conflict")] == [True, None]
 
 
 def test_dropped_choice_dry_run_wording(env: Env) -> None:
