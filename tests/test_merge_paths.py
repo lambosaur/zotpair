@@ -134,6 +134,43 @@ def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
     assert zot.tags(GROUP, g2) == ["shared:new"]
 
 
+def test_group_merge_into_unseen_item_leaves_personal_unchanged(env: Env) -> None:
+    # Spec case 6: the kept item is the merging side's change, not an edit to copy (ledger Task 14).
+    zot = env.zot
+    p, g1 = matched_pair(env, tags=[{"tag": "shared:x"}])
+    tags = [{"tag": "shared:x"}, {"tag": "shared:g2"}]
+    g2 = zot.add_item(GROUP, [], **article("Alpha (again)", DOI="10.1/a", tags=tags))
+    zot.merge(GROUP, keep=g2, gone=g1)
+    before = zot.lib(PERSONAL).version
+    first_sync(env)
+    assert env.state().items[0].group == [g2]
+    assert zot.lib(PERSONAL).version == before
+
+
+def test_group_merge_run_keeps_personal_tag_removal(env: Env) -> None:
+    zot = env.zot
+    p, g1 = matched_pair(env, tags=[{"tag": "shared:x"}])
+    g2 = zot.add_item(GROUP, [], **article("Alpha", DOI="10.1/a", tags=[{"tag": "shared:x"}]))
+    zot.merge(GROUP, keep=g2, gone=g1)
+    zot.edit(PERSONAL, p, tags=[])
+    first_sync(env)
+    assert zot.tags(PERSONAL, p) == []
+    assert zot.tags(GROUP, g2) == []
+
+
+def test_personal_merge_into_unseen_item_leaves_group_unchanged(env: Env) -> None:
+    zot = env.zot
+    p1, g = matched_pair(env, tags=[{"tag": "shared:x"}])
+    tags = [{"tag": "shared:x"}, {"tag": "shared:mine"}]
+    p2 = zot.add_item(PERSONAL, [env.root], **article("Alpha (again)", DOI="10.1/a", tags=tags))
+    zot.merge(PERSONAL, keep=p2, gone=p1)
+    before = zot.lib(GROUP).version
+    first_sync(env)
+    assert env.state().items[0].personal == p2
+    assert zot.lib(GROUP).version == before
+    assert zot.tags(GROUP, g) == ["shared:x"]
+
+
 def test_two_same_choices_one_personal_item(env: Env) -> None:
     zot = env.zot
     first_sync(env)
