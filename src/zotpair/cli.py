@@ -34,7 +34,7 @@ def _wait() -> None:
     _prompt("Press Enter to continue", default="", show_default=False)
 
 
-def _console(verbose: bool) -> Console:
+def _console() -> Console:
     return Console(
         say=click.echo,
         interactive=sys.stdin.isatty(),
@@ -55,7 +55,7 @@ def _run(verbose: bool, action: Callable[[Console], Exit]) -> int:
         logging.basicConfig(level=logging.DEBUG, format="%(name)s: %(message)s")
         logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        return int(action(_console(verbose)))
+        return int(action(_console()))
     except ZotpairError as exc:
         if verbose and isinstance(exc, InternalError) and exc.__cause__ is not None:
             click.echo("".join(traceback.format_exception(exc.__cause__)), err=True, nl=False)
