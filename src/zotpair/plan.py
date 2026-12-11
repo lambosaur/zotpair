@@ -175,7 +175,6 @@ class DeleteFolder(Action):
     key: str
     version: int
     path: str
-    pair: KeyPair | None = None  # dropped from the folder matches once the folder is deleted
     depth: int = 0  # deeper folders are deleted first
     phase: ClassVar[int] = 9
     verb: ClassVar[str] = "delete folder"

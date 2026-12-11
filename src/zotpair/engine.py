@@ -455,7 +455,7 @@ class Planner:
             )
         else:
             self.deleting[live_side].add(live.key)
-            self._delete_folder(live_side, live.key, pair, force=True)
+            self._delete_folder(live_side, live.key, force=True)
 
     def _folder_move(self, side: Side, key: str) -> UpdateFolder | None:
         """Return the planned update of a folder, if any."""
@@ -534,7 +534,7 @@ class Planner:
         for pending in sorted(self.pending, key=lambda p: -self.trees[p.side].depth(p.key)):
             holders, kept = self._folder_empty_after(pending.side, pending.key)
             if not holders and not kept:
-                self._delete_folder(pending.side, pending.key, pending.pair, force=False)
+                self._delete_folder(pending.side, pending.key, force=False)
                 continue
             folder = self.trees[pending.side].folders[pending.key]
             self.deleting[pending.side].discard(pending.key)
@@ -542,7 +542,7 @@ class Planner:
                 pending.pair, pending.side, folder, "a folder to delete is not empty"
             )
 
-    def _delete_folder(self, side: Side, key: str, pair: KeyPair, force: bool) -> None:
+    def _delete_folder(self, side: Side, key: str, force: bool) -> None:
         tree = self.trees[side]
         if force:
             holders, kept = self._folder_empty_after(side, key)
@@ -589,7 +589,6 @@ class Planner:
                 key=key,
                 version=tree.folders[key].version,
                 path=tree.path(key),
-                pair=pair,
                 depth=tree.depth(key),
             )
         )
