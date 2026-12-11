@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tests.conftest import GROUP, PAIR, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
@@ -184,22 +186,36 @@ def test_cli_init_refuses_existing_pair(env: Env, tmp_path: Path) -> None:
         raise AssertionError("init must refuse an existing pair")
 
 
-def test_private_note_text_never_reaches_group_on_restore(env: Env) -> None:
+@pytest.mark.parametrize("winner", ["untagged", "edited"])
+@pytest.mark.parametrize("untagged", [PERSONAL, GROUP])
+def test_standalone_note_untagged_vs_edited(env: Env, untagged: str, winner: str) -> None:
     zot = env.zot
     note = zot.add_item(
         PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
     )
     first_sync(env)
-    copy = env.group_item(note)
-    zot.edit(PERSONAL, note, tags=[], note="<p>my private thoughts</p>")
-    zot.edit(GROUP, copy, note="<p>plan, edited by the group</p>")
+    keys = {PERSONAL: note, GROUP: env.group_item(note)}
+    edited = GROUP if untagged == PERSONAL else PERSONAL
+    zot.edit(untagged, keys[untagged], tags=[], note="<p>my private thoughts</p>")
+    zot.edit(edited, keys[edited], note="<p>plan, edited</p>")
     assert env.sync() == Exit.CONFLICTS
-    env.choose({1: "group"})
+    assert "type: delete_vs_change" in env.conflicts_file().read_text()
+    chosen = untagged if winner == "untagged" else edited
+    env.choose({1: "personal" if chosen == PERSONAL else "group"})
     first_sync(env)
-    texts = [d["note"] for d in zot.lib(GROUP).items.values() if d["itemType"] == "note"]
-    assert "<p>my private thoughts</p>" not in texts
-    assert zot.lib(PERSONAL).items[note]["note"] == "<p>my private thoughts</p>"
-    assert zot.lib(PERSONAL).items[note]["tags"] == []
+    texts = {
+        side: [d["note"] for d in zot.lib(side).items.values() if d["itemType"] == "note"]
+        for side in (PERSONAL, GROUP)
+    }
+    assert len(texts[PERSONAL]) == len(texts[GROUP]) == 1  # no second note
+    assert "<p>my private thoughts</p>" not in texts[edited]
+    if winner == "untagged":
+        assert zot.lib(edited).items[keys[edited]].get("deleted")  # the trash, not the review folder
+    else:
+        assert texts[untagged] == ["<p>plan, edited</p>"]
+        assert zot.tags(untagged, keys[untagged]) == ["shared:x"]
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
 
 
 def test_forced_delete_never_writes_personal_attachments(env: Env) -> None:

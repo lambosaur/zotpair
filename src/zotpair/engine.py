@@ -912,23 +912,37 @@ class Planner:
         live = p if live_side == "personal" else g
         assert live is not None  # noqa: S101 - the live side is in the tree
         if choice == removed:
+            # A note that lost its tag or went to the trash: its copy goes to the trash too.
             if live_side == "group":
                 for key in match.group:
                     gi = self.trees["group"].items.get(key)
                     if gi is not None and self.in_tree(gi):
-                        self.review("group", gi, "removed in the personal library (choice)")
+                        self.remove_copy("group", gi, p, "removed in the personal library (choice)")
             else:
-                self.review("personal", live, "removed in the group (choice)")
+                self.remove_copy("personal", live, g, "removed in the group (choice)")
         else:
-            self.restore(removed, match, live)
+            self.restore(removed, match, live, reshare=True)
 
-    def restore(self, side: Side, match: ItemMatch, source: Item) -> None:
-        """Bring the copy on `side` back into the tree, or create it again if it is gone."""
+    def restore(self, side: Side, match: ItemMatch, source: Item, reshare: bool = False) -> None:
+        """Bring the copy on `side` back into the tree, or create it again if it is gone.
+
+        Args:
+            side: The side of the copy to bring back.
+            match: The match of the item.
+            source: The copy on the other side, in the tree.
+            reshare: The user chose the changed copy of a note that lost its shared tag on `side`:
+                that note takes the text and the shared tags of `source`, and no second note is
+                created.
+        """
         tree = self.trees[side]
         keys = match.group if side == "group" else [match.personal]
         target = next((tree.items[k] for k in keys if k in tree.items), None)
         refs = self.map_folders(other(side), source.folders)
-        if target is not None and not self.eligible(target):
+        if (
+            target is not None
+            and not self.eligible(target)
+            and not (reshare and target.item_type == "note")
+        ):
             # A private copy (for example a standalone note without the shared tag): never write it.
             self.plan.warnings.append(
                 f"The {side} copy {target.key} does not cross any more (private, or a type "
@@ -940,6 +954,15 @@ class Planner:
             self.set_folders(side, target, refs, "back into the tree")
             if target.trashed:
                 self.update(side, target).restore = True
+            if not self.eligible(target):  # a note shared again by the choice
+                prefix = self.cfg.note_tag_prefix
+                self._write_field(side, target, "note", str(source.data.get("note") or ""))
+                action = self.update(side, target)
+                action.tags = merge_tags(
+                    target.data, prefixed(tag_names(source.data), prefix), prefix
+                )
+                action.changes.append("shared again")
+                return
             p, g = (source, target) if side == "group" else (target, source)
             sp = self.snap["personal"].items.get(p.key)
             sg = self.snap["group"].items.get(g.key)

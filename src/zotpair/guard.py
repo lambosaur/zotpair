@@ -12,14 +12,14 @@ from zotpair.api import Library
 from zotpair.config import Config
 from zotpair.errors import WriteGuardError
 from zotpair.model import GROUP_ROOT, NEVER_CROSS, SIDES, Side, Tree, tag_names
-from zotpair.state import KeyPair
+from zotpair.state import ItemMatch, KeyPair
 
 
 class WriteGuard:
     """Allow writes only to the trees, the review folders, and objects created in this run.
 
     Items: top-level items that may cross (not attachments or annotations; a standalone note only
-    while it carries the shared tag). Child notes: shared or paired notes.
+    while it carries the shared tag or is matched). Child notes: shared or paired notes.
     """
 
     def __init__(
@@ -27,6 +27,7 @@ class WriteGuard:
         cfg: Config,
         trees: dict[Side, Tree],
         note_pairs: list[KeyPair],
+        item_matches: Iterable[ItemMatch] = (),
     ) -> None:
         self.prefixes: dict[Side, str] = {"personal": "users/0", "group": f"groups/{cfg.group_id}"}
         self.folders: dict[Side, set[str]] = {}
@@ -44,11 +45,15 @@ class WriteGuard:
             if tree.root != GROUP_ROOT:
                 self.folders[side].add(tree.root)
             paired = {getattr(pair, side) for pair in note_pairs}
+            # A matched standalone note that lost its tag: a choice may share it again.
+            matched = {
+                k for m in item_matches for k in ([m.personal] if side == "personal" else m.group)
+            }
             keys: set[str] = set()
             for item in tree.items.values():
                 if item.item_type in NEVER_CROSS:
                     continue
-                if item.item_type == "note" and not shared(item.data):
+                if item.item_type == "note" and not shared(item.data) and item.key not in matched:
                     continue
                 keys.add(item.key)
                 keys |= {k for k, n in item.notes.items() if shared(n.data) or k in paired}

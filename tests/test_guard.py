@@ -14,7 +14,7 @@ from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import GROUP_ROOT, Folder, Item, Note, Side, Tree
 from zotpair.plan import DeleteFolder, Plan, UpdateItem
-from zotpair.state import State
+from zotpair.state import ItemMatch, State
 
 LIBS: dict[Side, Library] = {"personal": Library.personal(), "group": Library.group(111)}
 
@@ -118,3 +118,12 @@ def test_reserved_field_in_update_refused(tmp_path: Path, field: str) -> None:
     action = UpdateItem(side="personal", key="ITEM0001", version=1, fields={field: "x"})
     with pytest.raises(WriteGuardError, match=field):
         applier._update_items([action])
+
+
+def test_guard_allows_a_private_standalone_note_only_if_matched() -> None:
+    both = trees()
+    data = {"itemType": "note", "note": "x", "tags": [], "collections": ["ROOT0001"]}
+    both["personal"].items["NOTE0003"] = Item("NOTE0003", 1, data, frozenset({"ROOT0001"}))
+    with pytest.raises(WriteGuardError, match="NOTE0003"):
+        guard(both).item("personal", "NOTE0003", "update")
+    WriteGuard(CFG, both, [], [ItemMatch("NOTE0003", ["GNOTE001"])]).item("personal", "NOTE0003", "x")
