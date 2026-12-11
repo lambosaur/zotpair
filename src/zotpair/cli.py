@@ -96,7 +96,10 @@ def _verbose(ctx: click.Context, verbose: bool) -> bool:
 @verbose_option
 @click.pass_context
 def init(ctx: click.Context, pair: str, verbose: bool) -> int:
-    """Create the config of PAIR interactively. Writes nothing to Zotero."""
+    """Create the config of PAIR interactively.
+
+    Asks Zotero for a write key if none is stored. Writes nothing to the libraries.
+    """
     return _run(_verbose(ctx, verbose), lambda c: init_pair(pair, make_api(), c, _choose))
 
 
@@ -106,7 +109,10 @@ def init(ctx: click.Context, pair: str, verbose: bool) -> int:
 @verbose_option
 @click.pass_context
 def sync(ctx: click.Context, pair: str, execute: bool, verbose: bool) -> int:
-    """Sync PAIR. A dry run by default: it prints the plan and writes nothing."""
+    """Sync PAIR.
+
+    A dry run by default: it prints the plan and writes its log, but nothing to Zotero.
+    """
     return _run(_verbose(ctx, verbose), lambda c: run_sync(pair, execute, make_api(), c))
 
 
