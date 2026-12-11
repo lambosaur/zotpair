@@ -203,6 +203,28 @@ def test_identity_conflict(env: Env) -> None:
     assert len(zot.top_items(GROUP)) == 1
 
 
+@pytest.mark.parametrize("choice", [None, "same", "different"])
+def test_identifier_match_before_identity(env: Env, choice: str | None) -> None:
+    """A group item that matches by identifier is in no identity conflict (R2-05)."""
+    zot = env.zot
+    first_sync(env)
+    p1 = zot.add_item(PERSONAL, [env.root], **article("Alpha"))
+    g = zot.add_item(GROUP, [], **article("Alpha", DOI="10.1/a"))
+    if choice is not None:  # the identity conflict is open when the DOI match arrives
+        assert env.sync() == Exit.CONFLICTS
+    p2 = zot.add_item(PERSONAL, [env.root], **article("Other title", DOI="10.1/a"))
+    assert p1 < p2  # p1 is matched first
+    if choice is not None:
+        env.choose({1: choice})
+    first_sync(env)
+    assert env.group_item(p2) == g
+    assert env.group_item(p1) != g
+    assert len(zot.top_items(PERSONAL)) == 2
+    assert len(zot.top_items(GROUP)) == 2
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
 # 11
 def test_location_conflict_and_choice(env: Env) -> None:
     zot = env.zot

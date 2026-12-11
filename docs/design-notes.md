@@ -51,6 +51,9 @@ The user-facing rules are in `README.md`.
   that already has a match is a personal duplicate: zotpair warns and does not push it.
   Two new personal items with the same identifier in one run: only the first is pushed.
 - A group item with the same identifier as a matched item joins that match as a group duplicate.
+- Same title, year and first author is an identity conflict only
+  after all identifier matches of the run:
+  a group item that matches a personal item by identifier is in no identity conflict.
 
 ## Conflicts file and sessions
 

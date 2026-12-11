@@ -73,6 +73,8 @@ def match_items(
 ) -> MatchResult:
     """Match unmatched personal items with unmatched group items.
 
+    All identifier matches come first; title identity applies only to the items left.
+
     Args:
         personal: unmatched personal items in the tree.
         group: unmatched group items in the tree.
@@ -88,16 +90,23 @@ def match_items(
     known_personal = _Index(dict(matched_personal))
     in_identity: set[str] = set()
 
+    rest = []
     for pkey in sorted(personal):
         ids = personal[pkey]
-        matches, maybes = free_group.find(ids)
-        if matches:
-            result.pairs.append((pkey, matches))
-            for gkey in matches:
-                taken_group.add(gkey, free_group.items[gkey])
-                free_group.remove(gkey)
-            known_personal.add(pkey, ids)
+        matches, _ = free_group.find(ids)
+        if not matches:
+            rest.append(pkey)
             continue
+        result.pairs.append((pkey, matches))
+        for gkey in matches:
+            taken_group.add(gkey, free_group.items[gkey])
+            free_group.remove(gkey)
+        known_personal.add(pkey, ids)
+
+    # Title identity only after all identifier matches: a group item is never in both.
+    for pkey in rest:
+        ids = personal[pkey]
+        _, maybes = free_group.find(ids)
         twins, _ = taken_group.find(ids)
         own_twins, _ = known_personal.find(ids)
         if twins or own_twins:
