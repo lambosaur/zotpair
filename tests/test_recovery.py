@@ -320,6 +320,26 @@ def test_standalone_note_untagged_copy_trashed(env: Env) -> None:
     assert env.zot.lib(GROUP).items[copy]["collections"] == []
 
 
+@pytest.mark.parametrize("how", ["trash", "untag"])
+@pytest.mark.parametrize("removed", [PERSONAL, GROUP])
+@pytest.mark.parametrize("start", [PERSONAL, GROUP])
+def test_standalone_note_removed_copy_trashed(env: Env, start: str, removed: str, how: str) -> None:
+    zot = env.zot
+    tags = [{"tag": "shared:x"}]
+    folders = [env.root] if start == PERSONAL else []
+    note = zot.add_item(start, folders, itemType="note", note="<p>plan</p>", tags=tags)
+    first_sync(env)
+    copy = env.group_item(note) if start == PERSONAL else env.personal_item(note)
+    keys = {start: note, (GROUP if start == PERSONAL else PERSONAL): copy}
+    if how == "trash":
+        zot.trash(removed, keys[removed])
+    else:
+        zot.edit(removed, keys[removed], tags=[])
+    first_sync(env)
+    other_side = GROUP if removed == PERSONAL else PERSONAL
+    assert zot.lib(other_side).items[keys[other_side]].get("deleted")  # not the review folder
+
+
 def test_standalone_note_moved_out_copy_reviewed(env: Env) -> None:
     note, copy = standalone(env)
     env.zot.edit(PERSONAL, note, collections=[env.outside])
