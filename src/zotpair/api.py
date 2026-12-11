@@ -247,7 +247,10 @@ class LocalApi:
 
     def _check_write(self, response: httpx.Response, what: str) -> None:
         if response.status_code == 401:
-            raise KeyRejected("Zotero rejected the stored local key.")
+            raise KeyRejected(
+                "Zotero rejected the stored local key. Run the sync again in a terminal: "
+                "zotpair deletes the key and asks Zotero for a new one."
+            )
         if response.status_code == 412:
             raise PreconditionFailed(
                 f"{what}: the object changed in Zotero after zotpair read it. "
