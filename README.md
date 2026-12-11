@@ -90,6 +90,9 @@ Test on a test group and a test collection first.
 zotpair never deletes an item.
 It moves removed items to a review folder, where you or the group decide what to do.
 A shared note that loses its `shared:` tag, or goes to the trash, sends its copy to the trash.
+A shared note moved to another item sends its old copy to the trash,
+and gets a new copy under the copy of its new item.
+If the old copy changed since the last sync, it is a `delete_vs_change` conflict instead.
 
 Items match by the first identifier that both have, in this order: DOI, URL, ISBN, arXiv ID, PMID.
 A different DOI, ISBN, arXiv ID or PMID then means two documents.
@@ -110,7 +113,7 @@ A dry run prints the conflicts and exits with 2, but writes no file.
 | Type               | Cause                                                                              | Options             |
 | ------------------ | ---------------------------------------------------------------------------------- | ------------------- |
 | `location`         | The item moved to different folders on each side                                   | `personal`, `group` |
-| `delete_vs_change` | The item was removed on one side and changed on the other                          | `personal`, `group` |
+| `delete_vs_change` | The item or shared note was removed on one side and changed on the other           | `personal`, `group` |
 | `folder`           | A folder changed differently on each side, or a folder to delete is not empty      | `personal`, `group` |
 | `content`          | A shared note, or a field with `metadata_update: overwrite`, changed on both sides | `personal`, `group` |
 | `identity`         | Two items are possibly the same document                                           | `same`, `different` |

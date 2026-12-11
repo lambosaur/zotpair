@@ -29,7 +29,7 @@ HEADER = """\
 #   location          Item moved to a different folder on each side since the previous sync.
 #                       personal = use the personal folder on both sides
 #                       group    = use the group folder on both sides
-#   delete_vs_change  Item removed on one side and changed on the other side.
+#   delete_vs_change  Item or shared note removed on one side and changed on the other side.
 #                       personal = apply the personal state on both sides
 #                       group    = apply the group state on both sides
 #   folder            Folder changed differently on each side, or a folder to delete is not empty.

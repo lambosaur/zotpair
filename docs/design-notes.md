@@ -26,8 +26,8 @@ The user-facing rules are in `README.md`.
   Both sides changed to the same value is not a conflict.
   This also makes a run after a crash safe: writes that Zotero accepted look like equal changes.
 - With `metadata_update: none`, no field is copied, not even into an empty field.
-- A shared note that lost its tag on one side
-  while its copy changed on the other side is a `content` conflict.
+- A shared note that lost its tag, went to the trash or moved to another item on one side,
+  while its copy changed on the other side, is a `delete_vs_change` conflict.
 - Prefixed tags merge as sets: additions and removals of both sides apply.
   They never conflict.
 - A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,
@@ -45,6 +45,15 @@ The user-facing rules are in `README.md`.
   Standalone notes follow the same rule;
   a standalone note moved out of the tree sends its copy to the review folder,
   like an item. zotpair moves notes to the trash, and never deletes them.
+- A shared child note moved to another item gets a new copy under the copy of its new item,
+  in the same run, even if that copy is new; its old copy goes to the trash,
+  or is a conflict if it changed.
+  Both sides follow this rule.
+  A note counts as moved here if it was not under this item at the last run
+  and its copy is under another item.
+  The applier writes the trash before the create,
+  so the old pair is gone before the new pair is recorded; if the old copy is not trashed in the run
+  (its item left the tree), the new pair replaces the old one.
 
 ## Matching
 

@@ -228,3 +228,54 @@ def test_state_never_saved_invalid(tmp_path: object) -> None:
     state = State(items=[ItemMatch("P1", ["G1"]), ItemMatch("P1", ["G2"])])
     with pytest.raises(ValueError, match="P1"):
         state.save(Path(str(tmp_path)) / "state.json")
+
+
+def item_with_note(env: Env, title: str, doi: str) -> tuple[str, str, str]:
+    """Return a matched personal item with a shared note, its group copy, and the note copy."""
+    p = env.zot.add_item(PERSONAL, [env.root], **article(title, DOI=doi))
+    note = env.zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    first_sync(env)
+    g = env.group_item(p)
+    (copy,) = env.zot.children(GROUP, g, "note")
+    return note, g, copy["key"]
+
+
+@pytest.mark.parametrize("new_parent", [True, False])
+@pytest.mark.parametrize("moved", [PERSONAL, GROUP])
+def test_shared_note_moved_to_another_item(env: Env, moved: str, new_parent: bool) -> None:
+    zot = env.zot
+    note, g1, copy = item_with_note(env, "One", "10.1/one")
+    p1 = env.personal_item(g1)
+    if new_parent:
+        target = zot.add_item(moved, [env.root] if moved == PERSONAL else [], **article("Two"))
+    else:
+        p2 = zot.add_item(PERSONAL, [env.root], **article("Two", DOI="10.1/two"))
+        first_sync(env)
+        target = p2 if moved == PERSONAL else env.group_item(p2)
+    source, old = (note, copy) if moved == PERSONAL else (copy, note)
+    zot.edit(moved, source, parentItem=target)  # the user drags the note to another item
+    first_sync(env)
+    other_side = GROUP if moved == PERSONAL else PERSONAL
+    assert zot.lib(other_side).items[old]["deleted"]  # the old copy goes to the trash
+    counterpart = env.group_item(target) if moved == PERSONAL else env.personal_item(target)
+    assert notes_of(env, other_side, counterpart) == ["<p>idea</p>"]
+    assert notes_of(env, moved, target) == ["<p>idea</p>"]
+    assert notes_of(env, PERSONAL, p1) == notes_of(env, GROUP, g1) == []
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_moved_note_whose_copy_changed_is_a_conflict(env: Env) -> None:
+    zot = env.zot
+    note, g1, copy = item_with_note(env, "One", "10.1/one")
+    p2 = zot.add_item(PERSONAL, [env.root], **article("Two", DOI="10.1/two"))
+    first_sync(env)
+    zot.edit(GROUP, copy, note="<p>idea, edited by the group</p>")
+    zot.edit(PERSONAL, note, parentItem=p2)
+    assert env.sync() == Exit.CONFLICTS
+    text = env.conflicts_file().read_text()
+    assert text.count("- id:") == 1 and "type: delete_vs_change" in text
+    env.choose({1: "personal"})
+    first_sync(env)
+    assert zot.lib(GROUP).items[copy]["deleted"]
+    assert notes_of(env, GROUP, env.group_item(p2)) == ["<p>idea</p>"]

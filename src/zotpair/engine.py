@@ -1146,7 +1146,12 @@ class Planner:
             if ("personal", pr.personal) in self.note_bases and pr.group in g.notes
         }
         handled: set[str] = set()  # notes of a pair: never created again as new notes
-        for pair in [pr for pr in self.plan.notes if pr.personal in known]:
+        moved = {k for side in SIDES for k in notes[side] if self._moved_here(side, k, items, bases)}
+        for pair in [
+            pr
+            for pr in self.plan.notes
+            if pr.personal in known and pr.personal not in moved and pr.group not in moved
+        ]:
             handled |= {pair.personal, pair.group}
             p_note = notes["personal"].get(pair.personal)
             g_note = notes["group"].get(pair.group)
@@ -1190,8 +1195,26 @@ class Planner:
                 )
         for side in SIDES:
             for key, note in notes[side].items():
-                if key not in handled and self._note_pair(side, key) is None:
+                if key in moved or (key not in handled and self._note_pair(side, key) is None):
                     self._create_note(other(side), note, items[side])
+
+    def _moved_here(
+        self, side: Side, key: str, items: dict[Side, Item], bases: dict[Side, dict[str, str]]
+    ) -> bool:
+        """Return True for a paired note that the user moved to this item from another item.
+
+        The note was not here at the last run, and its copy is under another item. The note gets a
+        new copy here; its old copy follows the rule of a removed note in the run of its own item
+        (the trash, or a conflict if it changed).
+        """
+        pair = self._note_pair(side, key)
+        if pair is None or key in bases[side]:
+            return False
+        dst = other(side)
+        copy = getattr(pair, dst)
+        return copy not in items[dst].notes and any(
+            copy in item.notes for item in self.trees[dst].items.values()
+        )
 
     def _note_base(self, side: Side, key: str, bases: dict[Side, dict[str, str]]) -> str | None:
         """Return the note hash at the last run, or the hash sent before a lost answer."""
@@ -1230,9 +1253,11 @@ class Planner:
             entry["text"] = plain(note.html, 80) if note is not None else "(removed)"
             return entry
 
+        # A note removed (trash, lost tag, moved to another item) on one side: delete_vs_change.
+        kind = "content" if p_note is not None and g_note is not None else "delete_vs_change"
         conflict = Conflict(
-            type="content",
-            fingerprint=f"content:{pair.personal}:{pair.group}:note",
+            type=kind,
+            fingerprint=f"{kind}:{pair.personal}:{pair.group}:note",
             personal=info(pair.personal, p_note),
             group=info(pair.group, g_note),
             options=("personal", "group"),

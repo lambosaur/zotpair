@@ -381,7 +381,13 @@ class Applier:
     def _notes(
         self, creates: list[CreateNote], updates: list[UpdateNote], trashes: list[TrashNote]
     ) -> None:
+        """Write the note changes, then the note creates, of each side.
+
+        A note moved to another item gets a new copy and its old copy goes to the trash: the trash
+        comes first, so its pair is gone before the pair of the new copy is recorded.
+        """
         for side in SIDES:
+            self._note_changes(side, updates, trashes)
             for chunk in _chunks([a for a in creates if a.side == side]):
                 objects = []
                 for action in chunk:
@@ -390,6 +396,7 @@ class Applier:
                     objects.append({**action.data, "parentItem": parent})
                 entries = self._journal(side, chunk)
                 result = self._post(side, "items", objects, create=True)
+                src = other(side)
                 for index, action in enumerate(chunk):
                     if index not in result.successful:
                         continue
@@ -400,47 +407,53 @@ class Applier:
                         if side == "group"
                         else KeyPair(key, action.source.key)
                     )
+                    # A moved note whose old copy is not trashed in this run: the new pair wins.
+                    self.state.notes[:] = [
+                        p for p in self.state.notes if getattr(p, src) != action.source.key
+                    ]
                     self.state.notes.append(pair)
                     self.written_keys[side].add(str(objects[index]["parentItem"]))
                     self._logged(side, "create_note", item=key, source=action.source.key)
                 self._answered(entries)  # after the records: a stop in the loop keeps the journal
                 self.save()
                 self._raise_failed(side, "items", objects, result)
-            changes: list[UpdateNote | TrashNote] = [
-                *(a for a in updates if a.side == side),
-                *(a for a in trashes if a.side == side),
-            ]
-            for chunk_changes in _chunks(changes):
-                objects = []
-                for change in chunk_changes:
-                    self.guard.item(side, change.key, f"update note {change.key}")
-                    obj: dict[str, Any] = {
-                        **self._full(side, change.key),
-                        "key": change.key,
-                        "version": self._version(side, change.key, change.version),
-                    }
-                    if isinstance(change, UpdateNote):
-                        extra = sorted(set(change.data) - NOTE_FIELDS)
-                        if extra:
-                            raise WriteGuardError(
-                                f"Write guard: update of note {change.key} carries the fields "
-                                f"{extra}. Nothing more was written."
-                            )
-                        obj.update(change.data)
-                    else:
-                        obj["deleted"] = 1
-                    objects.append(obj)
-                result = self._post(side, "items", objects, create=False)
-                self._remember(side, {i: c.key for i, c in enumerate(chunk_changes)}, result)
-                for index, change in enumerate(chunk_changes):
-                    if index in result.failed:
-                        continue
-                    verb = "update_note" if isinstance(change, UpdateNote) else "trash_note"
-                    if isinstance(change, TrashNote) and change.pair in self.state.notes:
-                        self.state.notes.remove(change.pair)
-                    self._logged(side, verb, item=change.key)
-                self.save()
-                self._raise_failed(side, "items", objects, result)
+
+    def _note_changes(self, side: Side, updates: list[UpdateNote], trashes: list[TrashNote]) -> None:
+        changes: list[UpdateNote | TrashNote] = [
+            *(a for a in updates if a.side == side),
+            *(a for a in trashes if a.side == side),
+        ]
+        for chunk_changes in _chunks(changes):
+            objects = []
+            for change in chunk_changes:
+                self.guard.item(side, change.key, f"update note {change.key}")
+                obj: dict[str, Any] = {
+                    **self._full(side, change.key),
+                    "key": change.key,
+                    "version": self._version(side, change.key, change.version),
+                }
+                if isinstance(change, UpdateNote):
+                    extra = sorted(set(change.data) - NOTE_FIELDS)
+                    if extra:
+                        raise WriteGuardError(
+                            f"Write guard: update of note {change.key} carries the fields "
+                            f"{extra}. Nothing more was written."
+                        )
+                    obj.update(change.data)
+                else:
+                    obj["deleted"] = 1
+                objects.append(obj)
+            result = self._post(side, "items", objects, create=False)
+            self._remember(side, {i: c.key for i, c in enumerate(chunk_changes)}, result)
+            for index, change in enumerate(chunk_changes):
+                if index in result.failed:
+                    continue
+                verb = "update_note" if isinstance(change, UpdateNote) else "trash_note"
+                if isinstance(change, TrashNote) and change.pair in self.state.notes:
+                    self.state.notes.remove(change.pair)
+                self._logged(side, verb, item=change.key)
+            self.save()
+            self._raise_failed(side, "items", objects, result)
 
     def _reviews(self, reviews: list[ReviewItem]) -> None:
         for side in SIDES:
