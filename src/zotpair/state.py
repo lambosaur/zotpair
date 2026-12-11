@@ -34,7 +34,7 @@ class KeyPair:
 
 @dataclass
 class ItemSnap:
-    """The state of one item on one side at the end of the previous run."""
+    """The state of one item on one side at the end of the last clean `--execute` run."""
 
     version: int
     in_tree: bool
@@ -47,7 +47,7 @@ class ItemSnap:
 
 @dataclass
 class FolderSnap:
-    """The state of one folder on one side at the end of the previous run."""
+    """The state of one folder on one side at the end of the last clean `--execute` run."""
 
     name: str
     parent: str
