@@ -106,6 +106,7 @@ class Applier:
         raise ApiError(f"No {side} item matches {ref.side} item {ref.key}.")
 
     def _collections(self, side: Side, refs: list[Ref], keep: list[str]) -> list[str]:
+        """Return the collections to write: those kept outside the tree, then the planned folders."""
         keys = [k for k in (self.folder_key(r, side) for r in refs) if k is not None]
         return list(dict.fromkeys([*keep, *keys]))
 
@@ -145,6 +146,7 @@ class Applier:
         return {k: v for k, v in data.items() if k != "dateModified"}
 
     def _folder_object(self, side: Side, key: str) -> dict[str, Any]:
+        """Return the name and parent of a folder as read: a folder update sends only these."""
         tree = self.trees[side]
         folder = tree.folders[key]
         parent: str | bool = folder.parent
@@ -277,6 +279,7 @@ class Applier:
             pending = [a for a in pending if id(a) not in done_actions]
 
     def _update_folders(self, updates: list[UpdateFolder]) -> None:
+        """Write the folder updates: the read name and parent, with the planned changes."""
         for side in SIDES:
             for chunk in _chunks([a for a in updates if a.side == side]):
                 objects = []
@@ -303,6 +306,7 @@ class Applier:
                 self._raise_failed(side, "collections", objects, result)
 
     def _record_created_item(self, action: CreateItem, key: str) -> None:
+        """Record the match of a new copy; a create again replaces the gone copy in its match."""
         source = action.source.key
         if action.side == "group":
             for match in self.state.items:
@@ -318,6 +322,7 @@ class Applier:
             self.state.items.append(ItemMatch(key, [source]))
 
     def _create_items(self, creates: list[CreateItem]) -> None:
+        """Create the items in batches, each batch journaled before it is sent."""
         for side in SIDES:
             for chunk in _chunks([a for a in creates if a.side == side]):
                 objects = []
@@ -341,6 +346,7 @@ class Applier:
                 self._raise_failed(side, "items", objects, result)
 
     def _update_items(self, updates: list[UpdateItem]) -> None:
+        """Write the item updates: the whole object as read, with the planned changes."""
         for side in SIDES:
             for chunk in _chunks([a for a in updates if a.side == side]):
                 objects = []
@@ -419,6 +425,7 @@ class Applier:
                 self._raise_failed(side, "items", objects, result)
 
     def _note_changes(self, side: Side, updates: list[UpdateNote], trashes: list[TrashNote]) -> None:
+        """Write the note updates and trashes; a trashed copy leaves its note pair."""
         changes: list[UpdateNote | TrashNote] = [
             *(a for a in updates if a.side == side),
             *(a for a in trashes if a.side == side),
@@ -458,6 +465,7 @@ class Applier:
             self._raise_failed(side, "items", objects, result)
 
     def _reviews(self, reviews: list[ReviewItem]) -> None:
+        """Move items to the review folder; their collections outside the tree stay."""
         for side in SIDES:
             for chunk in _chunks([a for a in reviews if a.side == side]):
                 review = self.review[side]
@@ -487,6 +495,7 @@ class Applier:
                 self._raise_failed(side, "items", objects, result)
 
     def _delete_folders(self, deletes: list[DeleteFolder]) -> None:
+        """Delete folders, subfolders first, and drop their pairs; never the root or review folder."""
         for action in sorted(deletes, key=lambda a: -a.depth):  # children before parents
             self.guard.folder(action.side, action.key, f'delete folder "{action.path}"')
             if action.key == self.trees[action.side].root or action.key == self.review[action.side]:

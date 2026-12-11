@@ -149,9 +149,11 @@ class Planner:
     # ---- helpers: eligibility, folders, conflicts ----
 
     def _tag_prefix(self, item: Item) -> str:
+        """Return the prefix of the tags that cross for this item: the note prefix for a note."""
         return self.cfg.note_tag_prefix if item.item_type == "note" else self.cfg.tag_prefix
 
     def _shared_note(self, note: Note) -> bool:
+        """Return True for a note that crosses: not trashed, with a tag of the note prefix."""
         return not note.trashed and any(
             t.startswith(self.cfg.note_tag_prefix) for t in tag_names(note.data)
         )
@@ -356,6 +358,7 @@ class Planner:
     def _update_folder(
         self, side: Side, target: Folder, source: Folder, name: bool, parent: bool
     ) -> None:
+        """Plan an update of a folder from its counterpart: its name, its parent, or both."""
         tree = self.trees[side]
         src_side = other(side)
         # The other side's parent folder: the applier resolves it after this run's folder creates.
@@ -413,6 +416,13 @@ class Planner:
     def _folder_conflict(
         self, pair: KeyPair, live_side: Side | None, live: Folder | None, cause: str
     ) -> None:
+        """Plan a `folder` conflict, or apply its choice.
+
+        `live_side` is the side where the folder still exists; None: it exists on both sides, and
+        the chosen side gives its name and parent to the other. The choice of `live_side` creates
+        the folder again where it was deleted; the other choice deletes it on `live_side` too
+        (a forced delete).
+        """
         info: dict[Side, FlowMap] = {}
         for side in SIDES:
             key = getattr(pair, side)
@@ -531,6 +541,10 @@ class Planner:
         return holders, kept
 
     def _plan_folder_deletions(self) -> None:
+        """Plan the delete of each folder that the other side deleted, if it is empty after the plan.
+
+        A folder that is not empty is a `folder` conflict. Deepest folders first.
+        """
         for pending in sorted(self.pending, key=lambda p: -self.trees[p.side].depth(p.key)):
             holders, kept = self._folder_empty_after(pending.side, pending.key)
             if not holders and not kept:
@@ -543,6 +557,10 @@ class Planner:
             )
 
     def _delete_folder(self, side: Side, key: str, force: bool) -> None:
+        """Plan the delete of a folder.
+
+        A forced delete (a conflict choice) first moves its items out and its kept subfolders up.
+        """
         tree = self.trees[side]
         if force:
             holders, kept = self._folder_empty_after(side, key)
@@ -594,6 +612,7 @@ class Planner:
         )
 
     def _plan_review_folders(self) -> None:
+        """Plan the review folder of each side that moves items to review and has none."""
         for side in SIDES:
             tree = self.trees[side]
             if self.reviewed[side] and tree.review is None:
@@ -746,6 +765,10 @@ class Planner:
     # ---- matched items ----
 
     def _resolve_merge(self, side: Side, key: str) -> str | None:
+        """Return the item that replaced a merged-away item.
+
+        None if the key was not merged away, or if the kept item is gone or trashed.
+        """
         tree = self.trees[side]
         seen = {key}
         current = key
@@ -761,6 +784,7 @@ class Planner:
         return None
 
     def _plan_matched_items(self) -> None:
+        """Plan each matched item after its merges; a match absorbed into its twin is not planned."""
         for match in list(self.plan.items):
             replaced = self._follow_merges(match)
             if replaced and self._absorb_merged(match):
@@ -849,6 +873,7 @@ class Planner:
         )
 
     def _changed(self, item: Item, base: ItemSnap) -> bool:
+        """Return True if an item differs from its base: folders, fields, prefixed tags or notes."""
         fields = self.fields_of(item)
         fields_differ = any(
             not _same(fields.get(k), base.fields.get(k)) for k in set(fields) | set(base.fields)
@@ -861,6 +886,7 @@ class Planner:
         )
 
     def _note_hashes(self, item: Item) -> dict[str, str]:
+        """Return the hash of each shared child note of an item: what the snapshot compares."""
         return {
             key: note_hash(note.html, prefixed(tag_names(note.data), self.cfg.note_tag_prefix))
             for key, note in item.notes.items()
@@ -1072,6 +1098,7 @@ class Planner:
             self.set_folders("personal", p, self.map_folders("group", g.folders), "move (choice)")
 
     def _write_field(self, side: Side, item: Item, name: str, value: Any) -> None:  # noqa: ANN401
+        """Plan the write of one field; the citation key lines of the target's `extra` stay."""
         if name == "extra":
             keep = citation_key_lines(str(item.data.get("extra") or ""))
             value = "\n".join([*([value] if value else []), *keep])
@@ -1131,12 +1158,15 @@ class Planner:
                 self._content_conflict(p, g, name, pv, gv)
 
     def _field_missing(self, source: Item, target: Item, name: str) -> None:
+        """Warn that a changed field is not copied: the item type of the target has no such field."""
         self.plan.warnings.append(
             f"Field {name} of item {source.key} changed, but item {target.key} "
             f"({target.item_type}) has no such field: not copied."
         )
 
     def _content_conflict(self, p: Item, g: Item, name: str, pv: Any, gv: Any) -> None:  # noqa: ANN401
+        """Plan a `content` conflict on one field, or write the value of the chosen side."""
+
         def show(value: Any) -> str:  # noqa: ANN401
             text = plain(value, 80) if isinstance(value, str) else str(value)
             return text
@@ -1188,6 +1218,7 @@ class Planner:
         return None
 
     def _note_data(self, note: Note) -> dict[str, Any]:
+        """Return the data of a new note copy: the text and the prefixed tags only."""
         tags = prefixed(tag_names(note.data), self.cfg.note_tag_prefix)
         data: dict[str, Any] = {
             "itemType": "note",
@@ -1294,6 +1325,7 @@ class Planner:
         return bases[side].get(key) or self.note_bases.get((side, key))
 
     def _update_note(self, side: Side, target: Note, source: Note) -> None:
+        """Plan the text and prefixed tags of the source on a note; a trashed note is restored."""
         wanted = prefixed(tag_names(source.data), self.cfg.note_tag_prefix)
         self.plan.actions.append(
             UpdateNote(
@@ -1310,6 +1342,7 @@ class Planner:
         )
 
     def _create_note(self, side: Side, note: Note, parent: Item) -> None:
+        """Plan a copy of a note under the copy of its parent item."""
         src = other(side)
         self.plan.actions.append(
             CreateNote(
