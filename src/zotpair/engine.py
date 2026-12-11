@@ -1257,7 +1257,7 @@ class Planner:
             gone_base = self._note_base(gone_side, gone_key, bases)
             live_changed = hashes[live_side][live.key] != self._note_base(live_side, live.key, bases)
             if gone_base is None or live_changed:
-                self._note_conflict(pair, p_note, g_note)
+                self._note_conflict(pair, p_note, g_note, items[gone_side].notes.get(gone_key))
             else:
                 # The pair stays until the note is in the trash (see Applier._notes).
                 self.plan.actions.append(
@@ -1308,6 +1308,7 @@ class Planner:
                     "tags": merge_tags(target.data, wanted, self.cfg.note_tag_prefix),
                 },
                 title=plain(source.html),
+                restore=target.trashed,
             )
         )
 
@@ -1323,7 +1324,19 @@ class Planner:
             )
         )
 
-    def _note_conflict(self, pair: KeyPair, p_note: Note | None, g_note: Note | None) -> None:
+    def _note_conflict(
+        self, pair: KeyPair, p_note: Note | None, g_note: Note | None, removed: Note | None = None
+    ) -> None:
+        """Plan the choice for a shared note changed on both sides, or removed on one side.
+
+        Args:
+            pair: The note pair.
+            p_note: The shared personal note, or None where the note was removed.
+            g_note: The shared group note, or None where the note was removed.
+            removed: The removed note, if it is still under its item (it lost its shared tag or
+                went to the trash): the choice of the changed side shares it again.
+        """
+
         def info(key: str, note: Note | None) -> FlowMap:
             entry = FlowMap(note=key)
             entry["text"] = plain(note.html, 80) if note is not None else "(removed)"
@@ -1355,7 +1368,11 @@ class Planner:
                     pair=pair,
                 )
             )
+        elif winner is not None and removed is not None:
+            # The owner rule: the removed note takes the changed text and the shared tags again.
+            self._update_note(loser_side, removed, winner)
         elif winner is not None:
+            # The note moved to another item, or is gone: a new copy under this item.
             self.plan.notes.remove(pair)
             parent_tree = self.trees[other(loser_side)]
             parent = next((i for i in parent_tree.items.values() if winner.key in i.notes), None)

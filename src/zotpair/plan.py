@@ -127,6 +127,7 @@ class UpdateNote(Action):
     version: int
     data: dict[str, Any]
     title: str = ""
+    restore: bool = False  # bring the note back from the trash
     phase: ClassVar[int] = 6
     verb: ClassVar[str] = "update note"
 

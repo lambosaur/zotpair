@@ -440,6 +440,8 @@ class Applier:
                             f"{extra}. Nothing more was written."
                         )
                     obj.update(change.data)
+                    if change.restore:
+                        obj["deleted"] = 0
                 else:
                     obj["deleted"] = 1
                 objects.append(obj)

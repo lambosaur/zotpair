@@ -30,9 +30,11 @@ The user-facing rules are in `README.md`.
   while its copy changed on the other side, is a `delete_vs_change` conflict.
   The choice of the side that removed the note sends the copy to the trash.
   The choice of the side that changed it keeps the changed text:
-  a standalone note that lost its tag takes that text and the `shared:` tags again,
-  and no second note is created; a child note gets a new copy, and the untagged note stays as it is.
-  The write guard allows the write of a standalone note without the tag only while it is matched.
+  a note that lost its tag or went to the trash, standalone or child,
+  takes that text and the `shared:` tags again (out of the trash), and no second note is created.
+  A child note moved to another item gets a new copy of that text under its old item.
+  The write guard allows the write of a standalone note without the tag only while it is matched,
+  and of a child note without the tag only while it is paired.
 - Prefixed tags merge as sets: additions and removals of both sides apply.
   They never conflict.
 - A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,

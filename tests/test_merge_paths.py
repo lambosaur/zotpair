@@ -302,6 +302,39 @@ def test_shared_note_moved_to_another_item(env: Env, moved: str, new_parent: boo
     assert "Plan: 0 writes." in env.output
 
 
+@pytest.mark.parametrize("winner", ["removed", "edited"])
+@pytest.mark.parametrize("removed", [PERSONAL, GROUP])
+@pytest.mark.parametrize("how", ["untagged", "trashed"])
+def test_child_note_removed_vs_edited(env: Env, how: str, removed: str, winner: str) -> None:
+    # Owner rule of R2-08 for child notes: the trash, or the edited text shared again; no second note.
+    zot = env.zot
+    note, g, copy = item_with_note(env, "One", "10.1/one")
+    keys = {PERSONAL: note, GROUP: copy}
+    parents = {PERSONAL: env.personal_item(g), GROUP: g}
+    edited = GROUP if removed == PERSONAL else PERSONAL
+    if how == "untagged":
+        zot.edit(removed, keys[removed], tags=[], note="<p>my private thoughts</p>")
+    else:
+        zot.trash(removed, keys[removed])
+    zot.edit(edited, keys[edited], note="<p>idea, edited</p>")
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: delete_vs_change" in env.conflicts_file().read_text()
+    chosen = removed if winner == "removed" else edited
+    env.choose({1: "personal" if chosen == PERSONAL else "group"})
+    first_sync(env)
+    for side in (PERSONAL, GROUP):
+        kids = [d for d in zot.lib(side).items.values() if d.get("parentItem") == parents[side]]
+        assert len(kids) == 1  # no second note, in the trash or not
+    assert notes_of(env, edited, parents[edited]) in ([], ["<p>idea, edited</p>"])
+    if winner == "removed":
+        assert zot.lib(edited).items[keys[edited]].get("deleted")
+    else:
+        assert notes_of(env, removed, parents[removed]) == ["<p>idea, edited</p>"]
+        assert zot.tags(removed, keys[removed]) == ["shared:x"]
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
 def test_moved_note_whose_copy_changed_is_a_conflict(env: Env) -> None:
     zot = env.zot
     note, g1, copy = item_with_note(env, "One", "10.1/one")
