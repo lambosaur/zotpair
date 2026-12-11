@@ -231,6 +231,49 @@ def test_subfolder_moved_out_then_parent_deleted(env: Env, target: str) -> None:
     assert zot.lib(PERSONAL).collections[s]["name"] == name
 
 
+def test_item_kept_in_deleted_subfolder_holds_parent(env: Env) -> None:
+    # R2-03: F's subfolder S is deleted by choice; a new match puts item I back in S.
+    zot = env.zot
+    f = zot.add_collection(PERSONAL, "F", env.root)
+    s = zot.add_collection(PERSONAL, "S", f)
+    first_sync(env)
+    gs = zot.collection_by_name(GROUP, "S")
+    zot.lib(GROUP).collections[gs].update(name="S2", version=99)
+    zot.lib(PERSONAL).collections.pop(s)
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    # Before the next run: F is deleted too, and the same paper is added on both sides.
+    zot.lib(PERSONAL).collections.pop(f)
+    p = zot.add_item(PERSONAL, [env.folders["models"]], **article("Same", DOI="10.1/i"))
+    g = zot.add_item(GROUP, [gs], **article("Same", DOI="10.1/i"))
+    assert env.sync() == Exit.CONFLICTS
+    assert "a folder to delete is not empty" in env.conflicts_file().read_text()
+    env.choose({2: "personal"})
+    first_sync(env)
+    assert folders_named(env, GROUP, "F") == folders_named(env, GROUP, "S2") == []
+    gmodels = zot.collection_by_name(GROUP, "models")
+    assert zot.lib(GROUP).items[g]["collections"] == [gmodels]
+    assert env.folders["models"] in zot.lib(PERSONAL).items[p]["collections"]
+
+
+def test_forced_delete_keeps_the_planned_folders_of_an_item(env: Env) -> None:
+    # A new match plans both copies in the folders of both sides; a forced delete keeps them.
+    zot = env.zot
+    f = zot.add_collection(PERSONAL, "F", env.root)
+    first_sync(env)
+    gf = zot.collection_by_name(GROUP, "F")
+    zot.lib(PERSONAL).collections.pop(f)
+    p = zot.add_item(PERSONAL, [env.folders["models"]], **article("Same", DOI="10.1/i"))
+    g = zot.add_item(GROUP, [gf], **article("Same", DOI="10.1/i"))
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    first_sync(env)
+    assert folders_named(env, GROUP, "F") == []
+    gmodels = zot.collection_by_name(GROUP, "models")
+    assert zot.lib(GROUP).items[g]["collections"] == [gmodels]
+    assert env.folders["models"] in zot.lib(PERSONAL).items[p]["collections"]
+
+
 def test_move_into_new_folder_keeps_parent(env: Env) -> None:
     zot = env.zot
     first_sync(env)

@@ -524,7 +524,7 @@ class Planner:
             if (
                 action is not None
                 and action.folders is not None
-                and all(ref.key != key for ref in action.folders)
+                and all(ref.key not in gone for ref in action.folders)
             ):
                 continue
             holders.append(item)
@@ -566,10 +566,17 @@ class Planner:
             for item in holders:
                 # Items that never cross are not written: Zotero removes the folder from them.
                 if item.key in tree.items and self.eligible(item):
+                    # Start from the folders that the plan already gives the item, if any.
+                    action = self.updates.get((side, item.key))
+                    planned = (
+                        action.folders
+                        if action is not None and action.folders is not None
+                        else [Ref(side, k) for k in sorted(item.folders)]
+                    )
                     rest = [
-                        Ref(side, k)
-                        for k in item.folders
-                        if k != key and k not in self.deleting[side]
+                        ref
+                        for ref in planned
+                        if ref.key != key and ref.key not in self.deleting[side]
                     ]
                     self.set_folders(
                         side, item, rest or [Ref(side, tree.root)], f'leave folder "{tree.path(key)}"'
