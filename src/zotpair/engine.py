@@ -566,7 +566,7 @@ class Planner:
                 move.to = f"{tree.path(survivor)}/{move.name or folder.name}"
             for item in holders:
                 # Items that never cross are not written: Zotero removes the folder from them.
-                if item.key in tree.items and self.eligible(item):
+                if self.eligible(item):
                     # Start from the folders that the plan already gives the item, if any.
                     action = self.updates.get((side, item.key))
                     planned = (
@@ -715,6 +715,7 @@ class Planner:
             ),
             None,
         )
+        exact = chosen is not None
         if chosen is None and source is not None:
             similar = _most_similar(source.html, free, entry.sent_at)
             chosen = next((n for n in free if n.key == similar), None)
@@ -727,7 +728,6 @@ class Planner:
             else KeyPair(chosen.key, entry.source)
         )
         self.plan.notes.append(pair)
-        exact = note_hash(chosen.html, prefixed(tag_names(chosen.data), prefix)) == entry.content_hash
         if exact:
             # The copy holds what was sent: that is the base of both notes.
             self.note_bases[(side, chosen.key)] = entry.content_hash
@@ -851,9 +851,7 @@ class Planner:
     def _changed(self, item: Item, base: ItemSnap) -> bool:
         fields = self.fields_of(item)
         fields_differ = any(
-            fields.get(k) != base.fields.get(k)
-            and not (is_empty(fields.get(k)) and is_empty(base.fields.get(k)))
-            for k in set(fields) | set(base.fields)
+            not _same(fields.get(k), base.fields.get(k)) for k in set(fields) | set(base.fields)
         )
         return (
             sorted(item.folders) != sorted(base.folders)
@@ -869,7 +867,7 @@ class Planner:
             if self._shared_note(note)
         }
 
-    def _plan_match(self, match: ItemMatch, replaced: dict[str, str] | None = None) -> None:
+    def _plan_match(self, match: ItemMatch, replaced: dict[str, str]) -> None:
         """Plan one matched item from its state on each side and the snapshot."""
         trees = self.trees
         p = trees["personal"].items.get(match.personal)
@@ -880,10 +878,9 @@ class Planner:
         gkey = match.group[0] if match.group else ""
         sg = self.snap["group"].items.get(gkey) or self.item_bases.get(("group", gkey))
         # A kept item that zotpair never saw: the merge is that side's change, not an edit to copy.
-        merged = replaced or {}
-        if sp is None and match.personal in merged and p is not None:
+        if sp is None and match.personal in replaced and p is not None:
             sp = self.item_snap(p)
-        if sg is None and gkey in merged and g is not None:
+        if sg is None and gkey in replaced and g is not None:
             sg = self.item_snap(g)
         p_in, g_in = self.in_tree(p), self.in_tree(g)
         if (sp is None or sg is None) and p_in != g_in:
@@ -1095,7 +1092,7 @@ class Planner:
         pf, gf = self.fields_of(p), self.fields_of(g)
         for name in sorted(set(pf) | set(gf)):
             pv, gv = pf.get(name), gf.get(name)
-            if pv == gv or (is_empty(pv) and is_empty(gv)):
+            if _same(pv, gv):
                 continue
             text = name == "note"  # the text of a standalone note: always a content field
             if policy == "none" and not text:
@@ -1475,7 +1472,7 @@ class Planner:
         self, p: Item, g: Item, conflict: Conflict, held: dict[Side, set[str]]
     ) -> None:
         """Apply a `same` choice. A second `same` for one item makes a duplicate, not a new pair."""
-        same_p = next((m for m in self.plan.items if m.personal == p.key), None)
+        same_p = self._match_with("personal", p.key)
         if g.key in held["group"]:
             self.plan.applied.remove((conflict, "same"))
             self.plan.warnings.append(
