@@ -334,6 +334,11 @@ class Planner:
                     self.pending.append(_Pending(live_side, live.key, pair))
                 continue
             if bp is None or bg is None:
+                # A pair from a run that stopped before its snapshot: no side has a base to win.
+                parent_differs = self.folder_ref("personal", pf.parent) != Ref("group", gf.parent)
+                if pf.name != gf.name or parent_differs:
+                    cause = "renamed or moved after a run that stopped before its end"
+                    self._folder_conflict(pair, None, None, cause)
                 continue
             p_ren, g_ren = pf.name != bp.name, gf.name != bg.name
             p_mov, g_mov = pf.parent != bp.parent, gf.parent != bg.parent
@@ -828,6 +833,12 @@ class Planner:
         if sg is None and gkey in merged and g is not None:
             sg = self.item_snap(g)
         p_in, g_in = self.in_tree(p), self.in_tree(g)
+        if (sp is None or sg is None) and p_in != g_in:
+            # A pair from a run that stopped before its snapshot: both copies were in the tree.
+            # The live copy counts as unchanged, so the removal of the other copy applies.
+            live = p if p_in else g
+            assert live is not None  # noqa: S101 - in_tree checks
+            sp = sg = self.item_snap(live)
         if sp is None or sg is None:
             if p_in and g_in:
                 assert p is not None and g is not None  # noqa: S101 - in_tree checks

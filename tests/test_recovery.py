@@ -547,3 +547,54 @@ def test_unrecovered_journal_entry_warns(env: Env) -> None:
     zot.erase(PERSONAL, p)
     first_sync(env)
     assert any(p in line and '"Alpha"' in line for line in env.output), env.output
+
+
+def stop_after_first_write(env: Env) -> None:
+    """Run a sync that Zotero answers once, then stops answering: the new pairs have no snapshot."""
+    env.zot.write_count = 0
+    env.zot.fail_at = 2
+    assert env.sync() == Exit.ZOTERO
+    env.zot.fail_at = None
+
+
+def test_folder_renamed_after_stopped_run_is_a_conflict(env: Env) -> None:
+    zot = env.zot
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    new = zot.add_collection(PERSONAL, "new", env.root)
+    zot.add_item(PERSONAL, [new], **article("Alpha", DOI="10.1/a"))  # write 2: never sent
+    stop_after_first_write(env)  # write 1: the group copy of "new"
+    gnew = zot.collection_by_name(GROUP, "new")
+    zot.lib(GROUP).collections[gnew].update(name="new2", version=99)
+    # No snapshot: the planner cannot tell which side renamed the folder, so it asks.
+    assert env.sync() == Exit.CONFLICTS
+    assert "type: folder" in env.conflicts_file().read_text()
+    env.choose({1: "group"})
+    first_sync(env)
+    assert zot.lib(PERSONAL).collections[new]["name"] == "new2"
+    assert len(zot.top_items(GROUP)) == 2
+    assert b in zot.top_items(PERSONAL)
+
+
+@pytest.mark.parametrize("removed", ["personal", "group"])
+def test_item_removed_after_stopped_run_follows_removal(env: Env, removed: str) -> None:
+    zot = env.zot
+    b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    first_sync(env)
+    a = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    zot.edit(PERSONAL, b, tags=[{"tag": "shared:x"}])  # write 2: never sent
+    stop_after_first_write(env)  # write 1: the group copy of a
+    ga = env.group_item(a)
+    if removed == "personal":
+        zot.trash(PERSONAL, a)
+    else:
+        zot.trash(GROUP, ga)
+    first_sync(env)  # the live copy counts as unchanged: it goes to the review folder
+    if removed == "personal":
+        review = zot.collection_by_name(GROUP, "00_to_remove")
+        assert zot.lib(GROUP).items[ga]["collections"] == [review]
+    else:
+        review = zot.collection_by_name(PERSONAL, "00_removed_in_group")
+        assert zot.lib(PERSONAL).items[a]["collections"] == [review]
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output

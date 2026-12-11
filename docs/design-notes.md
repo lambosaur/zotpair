@@ -32,6 +32,11 @@ The user-facing rules are in `README.md`.
   They never conflict.
 - A pair without snapshot (a new match) has no winner: fields fill empty fields both ways, tags merge,
   notes cross both ways, and both copies go to the folders of both sides.
+  A run that stops before its end saves its new pairs without snapshot.
+  If one copy of such a pair left the tree since, the other copy counts as unchanged,
+  and the removal rules apply.
+  A folder pair without snapshot whose names or parents differ is a `folder` conflict:
+  no side can win alone.
 - After a merge (`dc:replaces`), zotpair replaces the key in the match.
   The merge itself is not copied to the other library,
   but the other changes of the same interval still cross.
