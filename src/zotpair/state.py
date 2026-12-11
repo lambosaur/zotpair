@@ -69,7 +69,7 @@ class ConflictRecord:
     id: int
     type: str
     fingerprint: str
-    options: list[str] = field(default_factory=list)  # empty in state files of zotpair 0.1
+    options: list[str] = field(default_factory=list)  # empty in older state files
 
 
 @dataclass
