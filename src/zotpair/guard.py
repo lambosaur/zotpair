@@ -16,10 +16,22 @@ from zotpair.state import ItemMatch, KeyPair
 
 
 class WriteGuard:
-    """Allow writes only to the trees, the review folders, and objects created in this run.
+    """Allow writes only to the objects of the pair read for the plan, and those created in this run.
 
-    Items: top-level items that may cross (not attachments or annotations; a standalone note only
-    while it carries the shared tag or is matched). Child notes: shared or paired notes.
+    What it allows, on each side:
+
+    - Libraries: the library that the config names for the side.
+    - Folders: the tree folders, the review folder and its subfolders, the personal root
+      collection (the group root is the library itself), and folders created in this run.
+    - Items: every top-level item read for the plan, except attachments and annotations.
+      These are the items in the tree folders and the review folder (trashed ones too),
+      and the items read by key wherever they are in the library: the matched items of
+      `state.json`, and the sources of the journal entries (lost creates).
+      A standalone note only while it carries the shared tag or is matched in the plan
+      (`item_matches`).
+      The guard does not read `item_types`: an item of a type left out there is allowed too.
+    - Child notes of those items: shared notes, and notes paired in the plan (`note_pairs`).
+    - Items and notes created in this run.
     """
 
     def __init__(
