@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -10,6 +12,7 @@ from tests.test_acceptance import article, first_sync
 from tests.test_recovery import reject_once, title_only
 from zotpair import engine, logs
 from zotpair.errors import Exit
+from zotpair.state import State
 
 
 def events(env: Env, kind: str) -> list[dict[str, object]]:
@@ -28,6 +31,41 @@ def test_unexpected_exception_logged_and_exit_1(env: Env, monkeypatch: pytest.Mo
     assert "Log: " in env.output[-1]
     assert str(events(env, "error")[-1]["message"]).startswith("Internal error")
     assert events(env, "run_end")[-1]["result"] == "error"
+    assert env.state().last_run["result"] == "error"  # type: ignore[index]
+
+
+def test_refused_state_is_an_internal_error_that_names_the_log(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_sync(env)
+    env.zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+
+    def refuse(self: State, path: Path) -> None:  # State.validate refuses the state: a zotpair bug
+        raise ValueError("personal note key N1 appears in two matches")
+
+    monkeypatch.setattr(State, "save", refuse)
+    assert env.sync() == Exit.ERROR
+    assert "Internal error: ValueError: personal note key N1 appears" in env.output[-1]
+    assert "Log: " in env.output[-1]
+    assert events(env, "run_end")[-1]["result"] == "error"
+
+
+def test_failed_error_event_still_records_last_run(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    first_sync(env)
+
+    def boom(self: engine.Planner) -> None:
+        raise RuntimeError("boom")
+
+    original = logs.RunLog.event
+
+    def no_error_event(self: logs.RunLog, event: str, **fields: object) -> None:
+        if event == "error":
+            raise OSError("disk full")
+        original(self, event, **fields)
+
+    monkeypatch.setattr(engine.Planner, "run", boom)
+    monkeypatch.setattr(logs.RunLog, "event", no_error_event)
+    assert env.sync() == Exit.ERROR
     assert env.state().last_run["result"] == "error"  # type: ignore[index]
 
 

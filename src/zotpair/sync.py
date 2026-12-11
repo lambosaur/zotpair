@@ -196,10 +196,14 @@ def _write_conflicts(
 def _record_failure(
     log: RunLog, state: State, state_path: Path, execute: bool, message: str, code: int
 ) -> None:
-    """Log a failed run and record it in `last_run`. A second error here never hides the first."""
+    """Log a failed run and record it in `last_run`. A second error here never hides the first.
+
+    A state that `State.validate` refuses (ValueError) cannot be saved: `last_run` then stays old.
+    """
     with contextlib.suppress(OSError):
         log.event("error", message=message, exit=code)
         log.event("run_end", result="error", exit=code)
+    with contextlib.suppress(OSError, ValueError):
         if execute and state_path.exists():
             state.last_run = {"time": iso(), "result": "error", "message": message}
             state.save(state_path)
