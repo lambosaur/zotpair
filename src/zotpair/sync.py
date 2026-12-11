@@ -26,7 +26,7 @@ from zotpair.errors import (
 from zotpair.guard import WriteGuard
 from zotpair.lock import PairLock
 from zotpair.logs import RunLog
-from zotpair.model import GROUP_ROOT, SIDES, Side, Tree
+from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
 from zotpair.paths import home, iso, pair_dir, stamp
 from zotpair.plan import Conflict, Plan
 from zotpair.state import ConflictRecord, Session, State
@@ -100,6 +100,10 @@ def read_trees(api: LocalApi, pair: Pair, state: State) -> dict[Side, Tree]:
         "personal": {m.personal for m in state.items},
         "group": {k for m in state.items for k in m.group},
     }
+    # The source of a lost create is read even outside the tree: its copy is paired all the same.
+    for entry in state.pending_creates:
+        if entry.kind == "item":
+            matched[other(entry.side)].add(entry.source)
     return {
         side: read_tree(
             api,

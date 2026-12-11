@@ -569,13 +569,17 @@ class Planner:
         return None
 
     def _recover_item(self, entry: PendingCreate, side: Side) -> None:
-        """Pair the copy of an item create, or of a create again that replaces a gone copy."""
+        """Pair the copy of an item create, or of a create again that replaces a gone copy.
+
+        The copy is paired even if its source left the tree or was deleted since the send:
+        the removal rules then apply to the new pair in this run.
+        """
         src = other(side)
-        source = self.trees[src].items.get(entry.source)
+        source = self.trees[src].items.get(entry.source)  # None: deleted for good
         match = self._match_with(src, entry.source)
         held = [] if match is None else (match.group if side == "group" else [match.personal])
-        # A matched source: only a create again whose match still holds the gone copy.
-        if source is None or (match is not None and entry.replaces not in held):
+        # A matched source: recorded, unless a create again whose match still holds the gone copy.
+        if match is not None and entry.replaces not in held:
             return
         free = [
             item
@@ -588,16 +592,13 @@ class Planner:
             if item_content_hash(item.data) == entry.content_hash
             and str(item.data.get("dateAdded") or "") >= entry.sent_at
         ]
-        if not copies and source.item_type == "note":
+        if not copies and source is not None and source.item_type == "note":
             # A standalone note follows the rule of a child note: the most similar new note.
             notes = [item for item in free if item.item_type == "note"]
             similar = _most_similar(str(source.data.get("note") or ""), notes, entry.sent_at)
             copies = [] if similar is None else [similar]
         if not copies:
-            self.plan.warnings.append(
-                f"The copy of item {entry.source} was not found after a lost answer; "
-                "zotpair plans it again."
-            )
+            self._not_recovered(entry, self.in_tree(source))
             return
         copy = self.trees[side].items[copies[0]]
         if match is None:
@@ -612,12 +613,12 @@ class Planner:
             match.personal = copy.key
         if item_content_hash(copy.data) == entry.content_hash:
             # The copy holds what was sent: that is the base of both items.
-            for item, base_side in ((copy, side), (source, src)):
-                self.item_bases[(base_side, item.key)] = ItemSnap(
-                    version=item.version,
+            for item, base_side, key in ((copy, side, copy.key), (source, src, entry.source)):
+                self.item_bases[(base_side, key)] = ItemSnap(
+                    version=item.version if item else 0,
                     in_tree=True,
                     trashed=False,
-                    folders=sorted(item.folders),
+                    folders=sorted(item.folders) if item else [],
                     fields=self.fields_of(copy),
                     tags=prefixed(tag_names(copy.data), self._tag_prefix(copy)),
                     notes={},
@@ -626,20 +627,26 @@ class Planner:
         self.plan.info.append(f"Recovered copy {copy.key} of item {entry.source} (lost answer).")
 
     def _recover_note(self, entry: PendingCreate, side: Side) -> None:
+        """Pair the copy of a child note create: the same content, or the most similar new note.
+
+        The copy is paired even if its source note was deleted since the send:
+        the trash rule of a note then applies to the new pair in this run.
+        """
         src = other(side)
         if entry.parent is None or self._note_pair(src, entry.source) is not None:
-            return
+            return  # recorded when Zotero answered
         match = self._match_with(src, entry.parent)
-        if match is None:
-            return
-        target = self.trees[side].items.get(match.group[0] if side == "group" else match.personal)
+        target_key = (
+            None if match is None else (match.group[0] if side == "group" else match.personal)
+        )
+        target = self.trees[side].items.get(target_key) if target_key else None
         source_parent = self.trees[src].items.get(entry.parent)
-        source = source_parent.notes.get(entry.source) if source_parent else None
-        if target is None or source is None:
-            return
+        source = source_parent.notes.get(entry.source) if source_parent else None  # None: deleted
         paired = {getattr(pair, side) for pair in self.plan.notes}
         free = [
-            n for k, n in sorted(target.notes.items()) if k not in paired and self._shared_note(n)
+            n
+            for k, n in sorted(target.notes.items() if target else [])
+            if k not in paired and self._shared_note(n)
         ]
         prefix = self.cfg.note_tag_prefix
         chosen = next(
@@ -650,14 +657,11 @@ class Planner:
             ),
             None,
         )
-        if chosen is None:
+        if chosen is None and source is not None:
             similar = _most_similar(source.html, free, entry.sent_at)
-            chosen = None if similar is None else target.notes[similar]
+            chosen = next((n for n in free if n.key == similar), None)
         if chosen is None:
-            self.plan.warnings.append(
-                f"The copy of note {entry.source} was not found after a lost answer; "
-                "zotpair creates it again."
-            )
+            self._not_recovered(entry, source is not None and self._shared_note(source))
             return
         pair = (
             KeyPair(entry.source, chosen.key)
@@ -672,6 +676,14 @@ class Planner:
             self.note_bases[(src, entry.source)] = entry.content_hash
         # A copy found by similarity has no known base: different texts become a conflict.
         self.plan.info.append(f"Recovered copy {chosen.key} of note {entry.source} (lost answer).")
+
+    def _not_recovered(self, entry: PendingCreate, again: bool) -> None:
+        """Warn about a journal entry whose copy was not found: no entry is dropped in silence."""
+        tail = "; zotpair creates it again." if again else ", and its source is no longer shared."
+        self.plan.warnings.append(
+            f'The copy of {entry.kind} {entry.source} "{entry.title}" '
+            f"was not found after a lost answer{tail}"
+        )
 
     # ---- matched items ----
 
@@ -1116,6 +1128,12 @@ class Planner:
         hashes = {"personal": self._note_hashes(p), "group": self._note_hashes(g)}
         bases: dict[Side, dict[str, str]] = {"personal": bp or {}, "group": bg or {}}
         known = set(bases["personal"]) | set(p.notes)
+        # A pair recovered from the journal whose personal note is gone: its copy is under g.
+        known |= {
+            pr.personal
+            for pr in self.plan.notes
+            if ("personal", pr.personal) in self.note_bases and pr.group in g.notes
+        }
         handled: set[str] = set()  # notes of a pair: never created again as new notes
         for pair in [pr for pr in self.plan.notes if pr.personal in known]:
             handled |= {pair.personal, pair.group}

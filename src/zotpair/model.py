@@ -181,7 +181,8 @@ class Tree:
     review: str | None  # key of the review folder, if it exists
     review_keys: set[str] = field(default_factory=set)  # the review folder and its subfolders
     folders: dict[str, Folder] = field(default_factory=dict)  # subfolders; not root, not review
-    items: dict[str, Item] = field(default_factory=dict)  # in the tree, the review folder, or matched
+    # In the tree, the review folder, or matched; or the source of a lost create (journal).
+    items: dict[str, Item] = field(default_factory=dict)
     replaced_by: dict[str, str] = field(default_factory=dict)  # merged-away key -> kept key
 
     def path(self, folder: str) -> str:

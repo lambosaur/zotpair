@@ -83,6 +83,7 @@ class PendingCreate:
     content_hash: str  # hash of the content sent
     sent_at: str  # UTC time, YYYY-MM-DDTHH:MM:SSZ, comparable with Zotero's dateAdded
     replaces: str | None = None  # key of the gone copy that the new copy replaces in its match
+    title: str = ""  # title of the source, for the warning when the copy is not found
 
 
 @dataclass

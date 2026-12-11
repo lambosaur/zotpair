@@ -488,3 +488,62 @@ def test_standalone_copy_edited_after_crash_pairs_by_similarity(env: Env) -> Non
     assert "type: content" in env.conflicts_file().read_text()
     assert list(zot.top_items(GROUP)) == [copy]
     assert zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one</p>"
+
+
+@pytest.mark.parametrize("removal", ["leave", "trash", "erase"])
+def test_source_removed_after_lost_answer_copy_reviewed(env: Env, removal: str) -> None:
+    zot = env.zot
+    first_sync(env)
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    (copy,) = zot.top_items(GROUP)
+    if removal == "leave":
+        zot.edit(PERSONAL, p, collections=[env.outside])
+    elif removal == "trash":
+        zot.trash(PERSONAL, p)
+    else:
+        zot.erase(PERSONAL, p)
+    first_sync(env)  # paired by content, then the removal rule: the copy goes to the review folder
+    review = zot.collection_by_name(GROUP, "00_to_remove")
+    assert zot.lib(GROUP).items[copy]["collections"] == [review]
+    assert list(zot.top_items(PERSONAL)) == ([p] if removal == "leave" else [])
+    assert env.state().pending_creates == []
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+@pytest.mark.parametrize("source_side", ["personal", "group"])
+def test_source_note_erased_after_lost_answer_copy_trashed(env: Env, source_side: str) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    (src, src_parent), (dst, dst_parent) = (PERSONAL, p), (GROUP, g)
+    if source_side == "group":
+        (src, src_parent), (dst, dst_parent) = (dst, dst_parent), (src, src_parent)
+    note = zot.add_note(src, src_parent, "<p>Key idea one</p>", ["shared:x"])
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    (copy,) = zot.children(dst, dst_parent, "note")
+    zot.erase(src, note)
+    first_sync(env)  # paired by content, then the trash rule of a note
+    assert zot.lib(dst).items[copy["key"]].get("deleted")
+    assert zot.children(src, src_parent, "note") == []
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_unrecovered_journal_entry_warns(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    zot.write_count = 0
+    zot.fail_at = 1  # the create never reaches Zotero
+    assert env.sync() == Exit.ZOTERO
+    zot.fail_at = None
+    zot.erase(PERSONAL, p)
+    first_sync(env)
+    assert any(p in line and '"Alpha"' in line for line in env.output), env.output

@@ -81,6 +81,9 @@ The user-facing rules are in `README.md`.
   an item with the same content, created after the send; a note with the same content,
   or else the most similar note created after the send (similarity at least 0.8).
   Child notes and standalone notes follow the same rule.
+  The copy is paired even if its source left the tree,
+  went to the trash or was deleted since the send; the removal rules then apply in the same run.
+  A journal entry whose copy is not found gives a warning with the key and the title of its source.
   For an exact copy, the sent content becomes the base of the pair,
   so later edits follow the normal rules; a note found by similarity has no base,
   so different texts are a conflict.
