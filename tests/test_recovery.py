@@ -621,3 +621,129 @@ def test_journal_on_disk_before_send(env: Env) -> None:
     first_sync(env)  # only the journal saved before the send can pair the 3 copies
     assert len(env.zot.top_items(GROUP)) == 3
     assert env.state().pending_creates == []
+
+
+# Rules that choose a recovered copy: when, on which side, and among which candidates.
+
+
+def test_older_similar_note_not_adopted(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.add_note(PERSONAL, p, "<p>Key idea one</p>", ["shared:x"])
+    zot.write_count = 0
+    zot.fail_at = 1  # the note batch never reaches Zotero
+    assert env.sync() == Exit.ZOTERO
+    zot.fail_at = None
+    # A collaborator's note, written before zotpair's send, arrives with the group sync.
+    zot.add_item(
+        GROUP,
+        itemType="note",
+        parentItem=g,
+        note="<p>Key idea one!</p>",
+        tags=[{"tag": "shared:y"}],
+        dateAdded="2000-01-01T00:00:00Z",
+    )
+    first_sync(env)
+    assert sorted(n["note"] for n in zot.children(GROUP, g, "note")) == [
+        "<p>Key idea one!</p>",
+        "<p>Key idea one</p>",
+    ]
+
+
+def test_lost_personal_create_no_duplicate(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    g = zot.add_item(GROUP, [], **article("Group only"))
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    first_sync(env)
+    assert list(zot.top_items(PERSONAL)) == [env.personal_item(g)]
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_lost_personal_note_create_no_duplicate(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.add_note(GROUP, g, "<p>from group</p>", ["shared:x"])
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    first_sync(env)
+    assert len(zot.children(PERSONAL, p, "note")) == 1
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_lost_batch_with_identical_items(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    a = zot.add_item(PERSONAL, [env.root], **article("Same"))
+    b = zot.add_item(PERSONAL, [env.root], **article("Same"))
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    first_sync(env)  # each entry takes its own copy: a matched copy is never taken again
+    assert len(zot.top_items(GROUP)) == 2
+    assert env.group_item(a) != env.group_item(b)
+
+
+def test_lost_batch_with_identical_notes(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    for _ in range(2):
+        zot.add_note(PERSONAL, p, "<p>same</p>", ["shared:x"])
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    first_sync(env)  # each entry takes its own copy: a paired note is never taken again
+    assert len(zot.children(GROUP, g, "note")) == 2
+    assert len(env.state().notes) == 2
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output
+
+
+def test_private_standalone_note_not_adopted(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    note = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    private: list[str] = []
+
+    def collaborator(fake: FakeZotero, count: int) -> None:
+        if count == 1:  # a private note with the same text, written just before the copy
+            private.append(fake.add_item(GROUP, [], itemType="note", note="<p>plan</p>"))
+
+    zot.before_write = collaborator
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.before_write = None
+    zot.lose_response_at = None
+    (copy,) = set(zot.top_items(GROUP)) - set(private)
+    first_sync(env)  # a note that does not cross (private) is never a candidate
+    assert env.group_item(note) == copy
+    assert not zot.lib(PERSONAL).items[note].get("deleted")
+
+
+def test_private_child_note_not_adopted(env: Env) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    zot.add_note(PERSONAL, p, "<p>Key idea one</p>", ["shared:x"])
+    zot.write_count = 0
+    zot.fail_at = 1  # the note batch never reaches Zotero
+    assert env.sync() == Exit.ZOTERO
+    zot.fail_at = None
+    private = zot.add_note(GROUP, g, "<p>Key idea one</p>")  # a collaborator's private note
+    first_sync(env)  # a private note is never a candidate: the shared note is created again
+    assert len(zot.children(GROUP, g, "note")) == 2
+    assert zot.tags(GROUP, private) == []
