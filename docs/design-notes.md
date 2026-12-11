@@ -43,8 +43,18 @@ The user-facing rules are in `README.md`.
   A folder pair without snapshot whose names or parents differ is a `folder` conflict:
   no side can win alone.
 - After a merge (`dc:replaces`), zotpair replaces the key in the match.
-  The merge itself is not copied to the other library,
-  but the other changes of the same interval still cross.
+  The merge itself is not copied to the other library.
+  The changes of the other side in the same interval still cross.
+  On the merging side, a kept item that zotpair never saw has no snapshot:
+  its current state becomes its base, so that the merge changes nothing in the other library.
+  The cost: the other changes made on that side in the same interval do not cross.
+- Two matched personal items merged into one: one match holds both group copies, now group duplicates,
+  and a warning asks to merge them in the group.
+- A group item merged into the group copy of another match: the match keeps the merged-away key,
+  so its personal item follows the removal rule
+  (the personal review folder, or a conflict if it changed),
+  and a warning names the two personal items to merge by hand.
+  Dropping the match instead would push the personal item again and undo the merge.
 - The text of a standalone note is a content field, whatever `metadata_update` says.
 - A shared note that loses its tag, or goes to the trash, sends its copy to the trash.
   Standalone notes follow the same rule;
