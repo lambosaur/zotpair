@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from zotpair.errors import ConfigError
+from zotpair.model import Side
 from zotpair.paths import write_private
 
 SCHEMA = 2  # 2: pending_creates (recovery journal)
@@ -75,12 +76,13 @@ class ConflictRecord:
 class PendingCreate:
     """A create that zotpair sent and for which Zotero's answer may be lost."""
 
-    side: str  # side where the copy is created
-    kind: str  # item | note
+    side: Side  # side where the copy is created
+    kind: Literal["item", "note"]
     source: str  # key of the source object on the other side
     parent: str | None  # key of the source parent item, for a note
     content_hash: str  # hash of the content sent
     sent_at: str  # UTC time, YYYY-MM-DDTHH:MM:SSZ, comparable with Zotero's dateAdded
+    replaces: str | None = None  # key of the gone copy that the new copy replaces in its match
 
 
 @dataclass
@@ -191,7 +193,8 @@ class State:
         """Check that each key appears in one match only, so writes reach the right counterpart.
 
         Raises:
-            ValueError: a duplicate key, an empty group list, or a key that is not a string.
+            ValueError: a duplicate key, an empty group list, a key that is not a string,
+                or a journal entry with an unknown side or kind.
         """
 
         def unique(keys: list[object], what: str) -> None:
@@ -211,3 +214,8 @@ class State:
         for what, pairs in (("folder", self.folders), ("note", self.notes)):
             unique([p.personal for p in pairs], f"personal {what}")
             unique([p.group for p in pairs], f"group {what}")
+        for entry in self.pending_creates:
+            if entry.side not in SIDES or entry.kind not in ("item", "note"):
+                raise ValueError(
+                    f"journal entry {entry.source}: side {entry.side!r}, kind {entry.kind!r}"
+                )

@@ -538,11 +538,10 @@ class Planner:
     def _recover_pending(self) -> None:
         """Pair the copies that a run created before it lost Zotero's answer (the journal)."""
         for entry in self.journal:
-            side: Side = "personal" if entry.side == "personal" else "group"
             if entry.kind == "item":
-                self._recover_item(entry, side)
+                self._recover_item(entry, entry.side)
             else:
-                self._recover_note(entry, side)
+                self._recover_note(entry, entry.side)
 
     def _match_with(self, side: Side, key: str) -> ItemMatch | None:
         for match in self.plan.items:
@@ -553,9 +552,13 @@ class Planner:
         return None
 
     def _recover_item(self, entry: PendingCreate, side: Side) -> None:
+        """Pair the copy of an item create, or of a create again that replaces a gone copy."""
         src = other(side)
         source = self.trees[src].items.get(entry.source)
-        if source is None or self._match_with(src, entry.source) is not None:
+        match = self._match_with(src, entry.source)
+        held = [] if match is None else (match.group if side == "group" else [match.personal])
+        # A matched source: only a create again whose match still holds the gone copy.
+        if source is None or (match is not None and entry.replaces not in held):
             return
         copies = sorted(
             key
@@ -572,11 +575,16 @@ class Planner:
             )
             return
         copy = self.trees[side].items[copies[0]]
-        self.plan.items.append(
-            ItemMatch(entry.source, [copy.key])
-            if side == "group"
-            else ItemMatch(copy.key, [entry.source])
-        )
+        if match is None:
+            self.plan.items.append(
+                ItemMatch(entry.source, [copy.key])
+                if side == "group"
+                else ItemMatch(copy.key, [entry.source])
+            )
+        elif side == "group":  # the copy takes the place of the gone copy, as in the applier
+            match.group = [copy.key, *(k for k in match.group if k != entry.replaces)]
+        else:
+            match.personal = copy.key
         for item, base_side in ((copy, side), (source, src)):
             self.item_bases[(base_side, item.key)] = ItemSnap(
                 version=item.version,

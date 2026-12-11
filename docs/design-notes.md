@@ -83,6 +83,8 @@ The user-facing rules are in `README.md`.
   For an exact copy, the sent content becomes the base of the pair,
   so later edits follow the normal rules; a note found by similarity has no base,
   so different texts are a conflict.
+  The copy of a create again (its earlier copy was deleted for good, or is private) takes the place of
+  the gone copy in the match, as an answered create does.
 - The applier saves `state.json` after each batch.
 - Each run, dry runs included, deletes the oldest logs beyond `logs.keep`;
   it never deletes the log of the open session.

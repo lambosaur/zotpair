@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.fake_zotero import FakeZotero
 from tests.test_acceptance import article, first_sync
-from zotpair.errors import Exit
+from zotpair.errors import ConfigError, Exit
 from zotpair.guard import WriteGuard
 from zotpair.state import State
 
@@ -236,6 +239,26 @@ def test_state_schema_1_loads(tmp_path: object) -> None:
     assert State.load(path).pending_creates == []
 
 
+def test_journal_entry_checked_on_load(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    data = json.loads(State().to_json())
+    entry = {  # no "replaces": a journal written before it existed
+        "side": "group",
+        "kind": "item",
+        "source": "AAAA2222",
+        "parent": None,
+        "content_hash": "0123",
+        "sent_at": "2026-12-01T10:00:00Z",
+    }
+    data["pending_creates"] = [entry]
+    path.write_text(json.dumps(data))
+    assert State.load(path).pending_creates[0].replaces is None
+    data["pending_creates"] = [{**entry, "side": "Group"}]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="side 'Group'"):
+        State.load(path)
+
+
 @pytest.mark.parametrize("outside", ["personal", "group"])
 def test_restore_keeps_live_shared_notes(env: Env, outside: str) -> None:
     zot = env.zot
@@ -422,3 +445,28 @@ def test_older_identical_item_not_adopted(env: Env) -> None:
     (copy,) = set(zot.top_items(GROUP)) - set(older)
     first_sync(env)
     assert env.group_item(p) == copy
+
+
+@pytest.mark.parametrize("ids", [{"DOI": "10.1/a"}, {}], ids=["doi", "no_identifier"])
+@pytest.mark.parametrize("gone", ["group", "personal"])
+def test_lost_answer_on_create_again_no_duplicate(env: Env, gone: str, ids: dict[str, str]) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", **ids))
+    first_sync(env)
+    g = env.group_item(p)
+    if gone == "group":
+        zot.erase(GROUP, g)
+        zot.edit(PERSONAL, p, title="Beta")
+    else:
+        zot.erase(PERSONAL, p)
+        zot.edit(GROUP, g, title="Beta")
+    assert env.sync() == Exit.CONFLICTS  # delete_vs_change
+    env.choose({1: "personal" if gone == "group" else "group"})  # keep: create the copy again
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    first_sync(env)
+    for prefix in (PERSONAL, GROUP):
+        assert [i["title"] for i in zot.top_items(prefix).values()] == ["Beta"]
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output

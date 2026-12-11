@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
 from zotpair.errors import ApiError, PreconditionFailed, UnresolvedRef, WriteGuardError
@@ -164,11 +164,20 @@ class Applier:
         return result
 
     def _journal(
-        self, side: Side, kind: str, sent: list[tuple[str, str | None, str]]
+        self,
+        side: Side,
+        kind: Literal["item", "note"],
+        sent: list[tuple[str, str | None, str, str | None]],
     ) -> list[PendingCreate]:
-        """Record the creates of a batch in state.json before sending it (source, parent, hash)."""
+        """Record the creates of a batch in state.json before sending it.
+
+        Each sent object is (source, parent, hash, replaces).
+        """
         sent_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        entries = [PendingCreate(side, kind, src, parent, h, sent_at) for src, parent, h in sent]
+        entries = [
+            PendingCreate(side, kind, src, parent, h, sent_at, replaces)
+            for src, parent, h, replaces in sent
+        ]
         self.state.pending_creates.extend(entries)
         self.save()
         return entries
@@ -321,7 +330,7 @@ class Applier:
                 entries = self._journal(
                     side,
                     "item",
-                    [(a.source.key, None, item_content_hash(a.data)) for a in chunk],
+                    [(a.source.key, None, item_content_hash(a.data), a.replaces) for a in chunk],
                 )
                 result = self._post(side, "items", objects, create=True)
                 for index, action in enumerate(chunk):
@@ -393,6 +402,7 @@ class Applier:
                             a.source.key,
                             a.parent.key,
                             note_hash(str(a.data.get("note") or ""), tag_names(a.data)),
+                            None,
                         )
                         for a in chunk
                     ],
