@@ -35,6 +35,10 @@ HEADER = """\
 #   folder            Folder changed differently on each side, or a folder to delete is not empty.
 #                       personal = apply the personal state on both sides
 #                       group    = apply the group state on both sides
+#                     A folder deleted on one side but not empty on the other:
+#                     the choice of the side that deleted it deletes it on both sides;
+#                     its items stay in their other folders (else at the top of the synced tree),
+#                     and its subfolders move up. The other choice creates it again.
 #   content           Shared note, or metadata field with metadata_update: overwrite,
 #                     changed on both sides (fill_empty never makes a conflict).
 #                       personal = keep the personal text on both sides

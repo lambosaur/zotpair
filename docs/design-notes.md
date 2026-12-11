@@ -47,6 +47,12 @@ The user-facing rules are in `README.md`.
   A subfolder that the plan moves out of it, or into a new folder outside it, does not keep it.
   An item keeps it while the item's planned folders hold the folder or one of its subfolders
   that is deleted too.
+- A `folder` conflict on such a folder that is not empty:
+  the choice of the side that deleted it deletes it on the other side too (a forced delete).
+  Its items leave it and its deleted subfolders, and keep their other planned folders,
+  or go to the root of the tree if none is left.
+  Its subfolders that stay move up to the nearest parent folder that stays.
+  The choice of the other side creates the folder again on the side that deleted it.
 - After a merge (`dc:replaces`), zotpair replaces the key in the match.
   The merge itself is not copied to the other library.
   The changes of the other side in the same interval still cross.
