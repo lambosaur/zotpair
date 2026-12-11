@@ -91,8 +91,9 @@ zotpair never deletes an item.
 It moves removed items to a review folder, where you or the group decide what to do.
 A shared note that loses its `shared:` tag, or goes to the trash, sends its copy to the trash.
 
-Items match by DOI, URL, ISBN, arXiv ID or PMID.
-Two different DOIs, ISBNs, arXiv IDs or PMIDs mean two documents; different URLs do not.
+Items match by the first identifier that both have, in this order: DOI, URL, ISBN, arXiv ID, PMID.
+A different DOI, ISBN, arXiv ID or PMID then means two documents.
+A different URL does not: zotpair goes on to the next identifier.
 A book chapter (`bookSection`) is compared without its ISBN, which is the ISBN of the whole book:
 its DOI, its URL or its title decide.
 Two items with the same title, year and first author but no shared identifier are a conflict:
