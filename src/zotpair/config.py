@@ -110,10 +110,9 @@ def parse(data: object, path: Path) -> Config:
             )
     if names["personal"] == names["group"]:
         raise ConfigError(f'Keys "review_folders.personal" and ".group" in {path} must differ.')
-    for key, value in (
-        ("tags.prefix", data.get("tags", {}).get("prefix", Config.tag_prefix)),
-        ("notes.tag_prefix", data.get("notes", {}).get("tag_prefix", Config.note_tag_prefix)),
-    ):
+    tag_prefix = data.get("tags", {}).get("prefix", Config.tag_prefix)
+    note_tag_prefix = data.get("notes", {}).get("tag_prefix", Config.note_tag_prefix)
+    for key, value in (("tags.prefix", tag_prefix), ("notes.tag_prefix", note_tag_prefix)):
         if not value.strip():
             raise ConfigError(
                 f'Key "{key}" in {path} is empty: every tag or note would cross. Set a prefix.'
@@ -127,11 +126,11 @@ def parse(data: object, path: Path) -> Config:
         personal_collection=str(data["personal"]["collection"]),
         group_id=group["id"],
         group_collection=None if group_collection is None else str(group_collection),
-        review_personal=review.get("personal", Config.review_personal),
-        review_group=review.get("group", Config.review_group),
+        review_personal=names["personal"],
+        review_group=names["group"],
         folders=data.get("folders", Config.folders),
-        tag_prefix=data.get("tags", {}).get("prefix", Config.tag_prefix),
-        note_tag_prefix=data.get("notes", {}).get("tag_prefix", Config.note_tag_prefix),
+        tag_prefix=tag_prefix,
+        note_tag_prefix=note_tag_prefix,
         metadata_update=data.get("metadata_update", Config.metadata_update),
         item_types=types,
         logs_keep=keep,
