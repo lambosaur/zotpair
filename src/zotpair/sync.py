@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from zotpair import conflicts, logs
 from zotpair.api import Library, LocalApi
@@ -194,14 +196,20 @@ def _write_conflicts(
 
 
 def _record_failure(
-    log: RunLog, state: State, state_path: Path, execute: bool, message: str, code: int
+    log: RunLog,
+    state: State,
+    state_path: Path,
+    execute: bool,
+    message: str,
+    code: int,
+    **fields: Any,  # noqa: ANN401 - more JSON fields of the error event
 ) -> None:
     """Log a failed run and record it in `last_run`. A second error here never hides the first.
 
     A state that `State.validate` refuses (ValueError) cannot be saved: `last_run` then stays old.
     """
     with contextlib.suppress(OSError):
-        log.event("error", message=message, exit=code)
+        log.event("error", message=message, exit=code, **fields)
         log.event("run_end", result="error", exit=code)
     with contextlib.suppress(OSError, ValueError):
         if execute and state_path.exists():
@@ -264,7 +272,10 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
         except Exception as exc:
             cause = f"Internal error: {type(exc).__name__}: {exc}."
             message = " ".join([cause, *getattr(exc, "__notes__", []), f"Log: {log.path}"])
-            _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
+            trace = traceback.format_exc()  # code lines and messages, no local values: no key
+            _record_failure(
+                log, state, state_path, execute, message, int(Exit.ERROR), traceback=trace
+            )
             raise InternalError(message) from exc
         finally:
             # Every run prunes old logs, dry runs included; the log of this session stays.

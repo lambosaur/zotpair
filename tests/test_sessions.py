@@ -430,3 +430,34 @@ def test_abort_at_init_choice_is_an_interrupt(
         cli.main(["init", "new"])
     assert caught.value.code == Exit.ERROR
     assert capsys.readouterr().err == "Interrupted.\n"
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_internal_error_traceback_in_log_and_with_verbose(
+    env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verbose: bool,
+) -> None:
+    from tests.conftest import KEY, PAIR
+    from zotpair import cli
+    from zotpair.api import LocalApi
+    from zotpair.apply import Applier
+
+    def boom(self: Applier) -> int:  # after ensure_key: the key is in LocalApi.key
+        raise RuntimeError("boom")
+
+    first_sync(env)
+    env.zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    monkeypatch.setattr(Applier, "run", boom)
+    monkeypatch.setattr(cli, "make_api", lambda: LocalApi(client=env.zot.client()))
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["sync", PAIR, "--execute", *(["--verbose"] if verbose else [])])
+    assert caught.value.code == Exit.ERROR
+    trace = str(events(env, "error")[-1]["traceback"])
+    assert trace.startswith("Traceback") and "RuntimeError: boom" in trace
+    err = capsys.readouterr().err
+    assert ("Traceback" in err) == verbose
+    assert err.splitlines()[-1].startswith("Error: Internal error: RuntimeError: boom.")
+    logs_text = [f.read_text() for f in (env.pair_dir / "logs").glob("*.jsonl")]
+    assert all(KEY not in text for text in [err, *logs_text])

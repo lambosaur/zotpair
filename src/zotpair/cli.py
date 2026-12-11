@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import traceback
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +13,7 @@ import click
 from zotpair import __version__
 from zotpair.api import LocalApi
 from zotpair.commands import init_pair, status
-from zotpair.errors import Exit, ZotpairError
+from zotpair.errors import Exit, InternalError, ZotpairError
 from zotpair.sync import Console, run_sync
 
 
@@ -56,17 +57,25 @@ def _run(verbose: bool, action: Callable[[Console], Exit]) -> int:
     try:
         return int(action(_console(verbose)))
     except ZotpairError as exc:
+        if verbose and isinstance(exc, InternalError) and exc.__cause__ is not None:
+            click.echo("".join(traceback.format_exception(exc.__cause__)), err=True, nl=False)
         click.echo(f"Error: {exc}", err=True)
         return int(exc.exit_code)
     except KeyboardInterrupt:
         click.echo("Interrupted.", err=True)
         return int(Exit.ERROR)
     except Exception as exc:  # noqa: BLE001 - the last net: a message and exit 1, not a traceback
+        if verbose:
+            click.echo(traceback.format_exc(), err=True, nl=False)
         click.echo(f"Internal error: {type(exc).__name__}: {exc}", err=True)
         return int(Exit.ERROR)
 
 
-verbose_option = click.option("--verbose", is_flag=True, help="Print each request to Zotero.")
+verbose_option = click.option(
+    "--verbose",
+    is_flag=True,
+    help="Print each request to Zotero, and the traceback of an internal error.",
+)
 
 
 @click.group(context_settings={"help_option_names": ["--help"]})
