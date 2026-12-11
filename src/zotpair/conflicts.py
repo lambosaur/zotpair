@@ -95,11 +95,6 @@ def read(path: Path, session: Session) -> Choices:
         ConfigError: the file cannot be read, a YAML syntax error, no conflicts list,
             an entry without id, an unknown or missing entry, or a changed type (exit code 1).
     """
-    if not path.is_file():
-        raise ConfigError(
-            f"Conflicts file {path} not found, but session {session.id} is open. "
-            "Restore the file, or run `zotpair status` to see the session."
-        )
     try:
         data = yamlio.load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:

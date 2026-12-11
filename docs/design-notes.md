@@ -111,6 +111,9 @@ The user-facing rules are in `README.md`.
 - When a choice leads to a new conflict, the new file holds the earlier choices, already set,
   and the new entries.
   No choice is lost, because nothing was applied.
+- A missing conflicts file restarts the session: the next run warns, plans again,
+  and writes a new file if conflicts remain.
+  Only the choices are lost: a run with an open conflict wrote nothing.
 - A dry run with conflicts prints them and exits with 2, without writing the conflicts file.
 
 ## Writes
