@@ -408,12 +408,18 @@ def _run(
         if state.session.conflicts_file:
             done_file = pair.folder / state.session.conflicts_file
         state.session = None
-    state.last_run = {"time": iso(), "result": "ok", "written": written}
+    # Plan warnings (owner decision R2-50) show in `status`, but exit 0: nothing is left to do.
+    warnings = len(plan.warnings)
+    result = "warnings" if warnings else "ok"
+    state.last_run = {"time": iso(), "result": result, "written": written}
+    if warnings:
+        state.last_run["warnings"] = warnings
     state.save(state_path)
     if done_file is not None:  # only after the save: state.json never names a missing file
         done_file.unlink(missing_ok=True)
-    log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
-    console.say(f"Done: {written} objects written.")
+    log.event("run_end", result=result, written=written, warnings=warnings, exit=int(Exit.OK))
+    counted = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
+    console.say(f"Done: {written} objects written{counted}.")
     return Exit.OK
 
 

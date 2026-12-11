@@ -139,7 +139,7 @@ folder mirroring, tag and note prefixes, metadata policy
 
 | Code | Meaning                                                                                                  |
 | ---- | -------------------------------------------------------------------------------------------------------- |
-| 0    | Run finished (dry run: plan printed, no conflict).                                                       |
+| 0    | Run finished, with or without warnings (dry run: plan printed, no conflict).                             |
 | 1    | Error: config, write guard, unexpected Zotero response, internal error.                                  |
 | 2    | Conflicts: a choice is open, or the plan has conflicts (dry run: no file).                               |
 | 3    | Another run holds the lock.                                                                              |
@@ -165,6 +165,10 @@ ZOTPAIR_KEY_STORE=file zotpair sync panorama --execute     # once, in a terminal
 
 The file holds one line per Zotero database. zotpair also uses it when no keyring backend exists,
 and then prints a warning at each run.
+
+A run whose plan has warnings (a personal duplicate not pushed, a field not copied, ...) exits with 0.
+Its last line is `Done: <n> objects written, <m> warnings.`,
+and `zotpair status` shows the result `warnings` for the last run.
 
 A job that has no key, or whose key Zotero rejected, stops with exit code 4.
 Its message gives the command to run once in a terminal,

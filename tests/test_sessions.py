@@ -247,6 +247,22 @@ def test_sync_prints_last_run(env: Env) -> None:
     assert env.output[0].startswith("Last run: ") and ", ok." in env.output[0]
 
 
+def test_plan_warnings_make_last_run_warnings(env: Env) -> None:
+    from zotpair.commands import status
+    from zotpair.sync import Console
+
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha copy", DOI="10.1/a"))  # not pushed
+    assert env.sync() == Exit.OK  # a warning is no error: a job goes on
+    assert env.output[-1] == "Done: 3 objects written, 1 warning."
+    assert env.state().last_run["result"] == "warnings"  # type: ignore[index]
+    assert env.state().last_run["warnings"] == 1  # type: ignore[index]
+    assert events(env, "run_end")[-1]["result"] == "warnings"
+    lines: list[str] = []
+    status("test", Console(say=lines.append))
+    assert any(line.startswith("Last run: ") and ", warnings (" in line for line in lines)
+
+
 def test_init_deny_writes_nothing(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
     from pathlib import Path
 
