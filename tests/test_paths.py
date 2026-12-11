@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
@@ -204,6 +206,29 @@ def test_kept_subfolder_not_deleted_silently(env: Env) -> None:
     gnew = zot.collection_by_name(GROUP, "new")
     assert zot.lib(GROUP).collections[gnew]["parentCollection"] in (False, None)
     assert zot.lib(GROUP).items[env.group_item(item)]["collections"] == [gnew]
+
+
+@pytest.mark.parametrize("target", ["root", "new folder", "renamed"])
+def test_subfolder_moved_out_then_parent_deleted(env: Env, target: str) -> None:
+    # Spec 7, Folders: a folder emptied by a planned folder move is empty (R2-02).
+    zot = env.zot
+    a = zot.add_collection(PERSONAL, "A", env.root)
+    s = zot.add_collection(PERSONAL, "S", a)
+    item = zot.add_item(PERSONAL, [s], **article("In S", DOI="10.1/s"))
+    first_sync(env)
+    lib = zot.lib(PERSONAL)
+    parent = zot.add_collection(PERSONAL, "N", env.root) if target == "new folder" else env.root
+    name = "S2" if target == "renamed" else "S"
+    lib.collections[s].update(parentCollection=parent, name=name, version=99)
+    lib.collections.pop(a)
+    assert env.sync() == Exit.OK, env.output
+    assert folders_named(env, GROUP, "A") == []
+    gs = zot.collection_by_name(GROUP, name)
+    gparent = zot.collection_by_name(GROUP, "N") if target == "new folder" else False
+    assert zot.lib(GROUP).collections[gs]["parentCollection"] == gparent
+    assert zot.lib(GROUP).items[env.group_item(item)]["collections"] == [gs]
+    first_sync(env)
+    assert zot.lib(PERSONAL).collections[s]["name"] == name
 
 
 def test_move_into_new_folder_keeps_parent(env: Env) -> None:

@@ -42,6 +42,9 @@ The user-facing rules are in `README.md`.
   and the removal rules apply.
   A folder pair without snapshot whose names or parents differ is a `folder` conflict:
   no side can win alone.
+- A folder deleted on one side is deleted on the other side only if it is empty
+  after the planned item moves and folder moves.
+  A subfolder that the plan moves out of it, or into a new folder outside it, does not keep it.
 - After a merge (`dc:replaces`), zotpair replaces the key in the match.
   The merge itself is not copied to the other library.
   The changes of the other side in the same interval still cross.

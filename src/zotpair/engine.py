@@ -457,15 +457,61 @@ class Planner:
             self.deleting[live_side].add(live.key)
             self._delete_folder(live_side, live.key, pair, force=True)
 
+    def _folder_move(self, side: Side, key: str) -> UpdateFolder | None:
+        """Return the planned update of a folder, if any."""
+        for action in self.plan.actions:
+            if isinstance(action, UpdateFolder) and action.side == side and action.key == key:
+                return action
+        return None
+
+    def _parent_after(self, side: Side, key: str) -> str | None:
+        """Return the parent of a folder after the planned folder moves (None: not known).
+
+        A move into a folder that this run creates gives the parent of that new folder.
+        """
+        move = self._folder_move(side, key)
+        if move is None or move.parent is None:
+            folder = self.trees[side].folders.get(key)
+            return folder.parent if folder else None
+        ref = move.parent
+        while ref.side != side:
+            counterpart = self._counterpart_folder(ref.side, ref.key)
+            if counterpart is not None:
+                return counterpart
+            create = next(
+                (a for a in self.plan.actions if isinstance(a, CreateFolder) and a.source == ref),
+                None,
+            )
+            if create is None or create.parent is None:
+                return None
+            ref = create.parent
+        return ref.key
+
+    def _inside_after(self, side: Side, sub: str, key: str) -> bool:
+        """Return True if a subfolder is still below a folder after the planned folder moves."""
+        tree = self.trees[side]
+        seen: set[str] = set()
+        current: str | None = sub
+        while current != key:
+            if current is None or current in seen:
+                return True  # not known, or a loop: keep the folder, so the delete asks
+            if current == tree.root:
+                return False
+            seen.add(current)
+            current = self._parent_after(side, current)
+        return True
+
     def _folder_empty_after(self, side: Side, key: str) -> tuple[list[Item], list[str]]:
-        """Return what would stay in a folder after the planned item writes.
+        """Return what would stay in a folder after the planned item and folder writes.
+
+        A subfolder that a planned folder move takes out of the folder is no longer in it.
 
         Returns:
             The items still in the folder or in its subfolders that are deleted too,
             and the subfolders that are not deleted.
         """
         tree = self.trees[side]
-        subs = tree.descendants(key)
+        subs = {sub for sub in tree.descendants(key) if self._inside_after(side, sub, key)}
         kept = sorted(sub for sub in subs if sub not in self.deleting[side])
         gone = {key} | (subs - set(kept))
         holders = []
