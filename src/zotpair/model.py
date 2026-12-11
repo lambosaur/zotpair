@@ -136,23 +136,6 @@ class Note:
 
 
 @dataclass
-class Attachment:
-    """A child attachment (metadata only)."""
-
-    key: str
-    data: dict[str, Any]
-
-    @property
-    def is_pdf_file(self) -> bool:
-        """Return True for a PDF that is a file (stored or linked), not in the trash."""
-        return (
-            self.data.get("contentType") == "application/pdf"
-            and self.data.get("linkMode") in {"imported_file", "imported_url", "linked_file"}
-            and not self.data.get("deleted")
-        )
-
-
-@dataclass
 class Item:
     """A top-level item (a regular item or a standalone note) of one side."""
 
@@ -162,7 +145,6 @@ class Item:
     folders: frozenset[str] = frozenset()  # tree folders that hold the item (the root included)
     in_review: bool = False
     notes: dict[str, Note] = field(default_factory=dict)
-    attachments: list[Attachment] = field(default_factory=list)
 
     @property
     def item_type(self) -> str:

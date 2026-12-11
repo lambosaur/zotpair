@@ -9,7 +9,6 @@ platforms = ["osx-arm64", "linux-64"]
 click = ">=8.1"
 httpx = ">=0.27"
 keyring = ">=25"
-pikepdf = ">=9"
 pyyaml = ">=6"
 
 # Tools that change file content, and the editor servers, are pinned exactly.

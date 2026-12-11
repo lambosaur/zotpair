@@ -48,24 +48,6 @@ def test_partial_batch_version_conflict_applies_others() -> None:
     assert zot.lib(GROUP).items[b]["title"] == "b2"
 
 
-def test_relative_upload_url() -> None:
-    zot = fake()
-    zot.relative_upload_url = True
-    item = zot.add_item(GROUP, [], itemType="attachment", linkMode="imported_file")
-    form = {"md5": "0" * 32, "filename": "a.pdf", "filesize": "1", "mtime": "1"}
-    answer = zot.client().post(
-        f"{GROUP}/items/{item}/file", data=form, headers={**WRITE, "If-None-Match": "*"}
-    )
-    assert answer.json()["url"].startswith("/api/local/uploads/")
-
-
-def test_upload_status() -> None:
-    zot = fake()
-    zot.upload_status = 403
-    response = zot.client().post("local/uploads/UP000001", content=b"x")
-    assert response.status_code == 403
-
-
 def test_children_endpoint() -> None:
     zot = fake()
     parent = zot.add_item(PERSONAL, [], title="p")

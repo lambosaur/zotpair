@@ -13,11 +13,9 @@ from zotpair.errors import ConfigError
 
 FolderMode = Literal["mirror", "ignore"]
 MetadataUpdate = Literal["none", "fill_empty", "overwrite"]
-AttachmentPush = Literal["none", "stripped_pdf_on_create"]
 
 FOLDER_MODES = ("mirror", "ignore")
 METADATA_UPDATES = ("none", "fill_empty", "overwrite")
-ATTACHMENT_PUSHES = ("none", "stripped_pdf_on_create")
 
 # The keys of the file. A nested dict is a section. A tuple of strings lists the allowed values;
 # a type, or a tuple of types, gives the allowed types.
@@ -29,7 +27,6 @@ _SCHEMA: dict[str, Any] = {
     "tags": {"prefix": str},
     "notes": {"tag_prefix": str},
     "metadata_update": METADATA_UPDATES,
-    "attachments": {"push": ATTACHMENT_PUSHES},
     "item_types": (str, list),
     "logs": {"keep": int},
 }
@@ -49,7 +46,6 @@ class Config:
     tag_prefix: str = "shared:"
     note_tag_prefix: str = "shared:"
     metadata_update: MetadataUpdate = "fill_empty"
-    attachments_push: AttachmentPush = "none"
     item_types: tuple[str, ...] | None = None  # None: all item types
     logs_keep: int = 30
 
@@ -137,7 +133,6 @@ def parse(data: object, path: Path) -> Config:
         tag_prefix=data.get("tags", {}).get("prefix", Config.tag_prefix),
         note_tag_prefix=data.get("notes", {}).get("tag_prefix", Config.note_tag_prefix),
         metadata_update=data.get("metadata_update", Config.metadata_update),
-        attachments_push=data.get("attachments", {}).get("push", Config.attachments_push),
         item_types=types,
         logs_keep=keep,
     )
@@ -173,8 +168,6 @@ tags:
 notes:
   tag_prefix: "shared:"   # only notes with a tag with this prefix cross
 metadata_update: fill_empty   # none | fill_empty | overwrite
-attachments:
-  push: none   # none | stripped_pdf_on_create (only for items created after you turn it on)
 item_types: all   # all | list of Zotero item types
 logs:
   keep: 30

@@ -333,11 +333,6 @@ def _run(
     for warning in plan.warnings:
         log.event("warning", message=warning)
     print_plan(plan, console)
-    if state.pending_uploads:
-        console.say(
-            f"Pending PDF uploads: {len(state.pending_uploads)} (retried with --execute, "
-            "if the item is still in the tree on both sides)."
-        )
 
     if plan.conflicts:
         if execute:
@@ -385,7 +380,6 @@ def _run(
         guard,
         log,
         save=lambda: state.save(state_path),
-        warn=lambda m: console.say(f"Warning: {m}"),
     )
     try:
         written = applier.run()
@@ -406,16 +400,12 @@ def _run(
         if state.session.conflicts_file:
             done_file = pair.folder / state.session.conflicts_file
         state.session = None
-    result = "warnings" if applier.warnings else "ok"
-    state.last_run = {"time": iso(), "result": result, "written": written}
+    state.last_run = {"time": iso(), "result": "ok", "written": written}
     state.save(state_path)
     if done_file is not None:  # only after the save: state.json never names a missing file
         done_file.unlink(missing_ok=True)
     log.event("run_end", result="ok", written=written, exit=int(Exit.OK))
-    if applier.warnings:
-        console.say(f"Done with {applier.warnings} warnings: {written} objects written.")
-    else:
-        console.say(f"Done: {written} objects written.")
+    console.say(f"Done: {written} objects written.")
     return Exit.OK
 
 

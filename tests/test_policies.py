@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.conftest import GROUP, PAIR, PERSONAL, Env, make_pdf
+from tests.conftest import GROUP, PAIR, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
 
@@ -152,12 +152,11 @@ def test_group_collection_and_item_types(env: Env) -> None:
     assert zot.lib(GROUP).collections[review]["parentCollection"] == shared
 
 
-def test_no_pdf_push_by_default(env: Env, tmp_path: Path) -> None:
+def test_pdf_never_crosses(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
-    zot.add_pdf(PERSONAL, p, make_pdf(tmp_path / "a.pdf"))
+    zot.add_pdf(PERSONAL, p)
     first_sync(env)
-    assert zot.uploaded == {}
     assert zot.children(GROUP, env.group_item(p), "attachment") == []
 
 

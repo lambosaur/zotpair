@@ -1,4 +1,4 @@
-"""Unit tests: identifiers, matching, config, conflicts file, PDF, logs, state."""
+"""Unit tests: identifiers, matching, config, conflicts file, logs, state."""
 
 from __future__ import annotations
 
@@ -6,13 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import make_pdf
 from zotpair import config, conflicts, logs
 from zotpair.errors import ConfigError
 from zotpair.identifiers import Identifiers, compare, norm_doi, norm_isbns, norm_url
 from zotpair.matching import match_items
 from zotpair.model import strip_citation_key
-from zotpair.pdf import count_annotations, strip_annotations
 from zotpair.state import ConflictRecord, ItemMatch, Session, State
 
 
@@ -100,6 +98,10 @@ def test_config_defaults_and_errors(tmp_path: Path) -> None:
         config.load(path)
     path.write_text("personal: {collection: A}\ngroup: {id: 1}\nitem_types: [book, preprint]\n")
     assert config.load(path).item_types == ("book", "preprint")
+    # PDF push was removed from v1: an old config that still sets it is refused.
+    path.write_text("personal: {collection: A}\ngroup: {id: 1}\nattachments: {push: none}\n")
+    with pytest.raises(ConfigError, match='Unknown key "attachments"'):
+        config.load(path)
 
 
 def test_conflicts_file_validation(tmp_path: Path) -> None:
@@ -130,18 +132,6 @@ def test_conflicts_file_validation(tmp_path: Path) -> None:
         conflicts.read(path, session)
 
 
-def test_pdf_strip_keeps_links(tmp_path: Path) -> None:
-    source = make_pdf(tmp_path / "s.pdf", ("/Link", "/Highlight", "/Ink", "/Widget"))
-    before = source.read_bytes()
-    target = tmp_path / "t.pdf"
-    assert strip_annotations(source, target) == 3
-    assert count_annotations(target) == 0
-    assert b"/Link" in target.read_bytes()
-    assert source.read_bytes() == before
-    plain = make_pdf(tmp_path / "p.pdf", ())
-    assert strip_annotations(plain, tmp_path / "p2.pdf") == 0
-
-
 def test_logs_prune_keeps_open_session(tmp_path: Path) -> None:
     for n in range(5):
         logs.RunLog(tmp_path, f"2026-01-0{n + 1}T000000", 1).event("run_start")
@@ -166,6 +156,24 @@ def test_state_round_trip(tmp_path: Path) -> None:
     path.write_text('{"schema": 99}')
     with pytest.raises(ConfigError, match="not valid"):
         State.load(path)
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [[], [{"personal_attachment": "A", "group_attachment": "", "filename": "a.pdf"}]],
+)
+def test_state_ignores_pending_uploads(tmp_path: Path, pending: list[object]) -> None:
+    """A state file of the PDF push era loads; its pending uploads are dropped on the next save."""
+    import json
+
+    data = json.loads(State(items=[ItemMatch("A", ["B"])]).to_json())
+    data["pending_uploads"] = pending
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps(data))
+    state = State.load(path)
+    assert state.items == [ItemMatch("A", ["B"])]
+    state.save(path)
+    assert "pending_uploads" not in json.loads(path.read_text())
 
 
 BASE = "personal: {collection: A}\ngroup: {id: 1}\n"

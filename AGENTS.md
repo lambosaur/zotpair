@@ -26,7 +26,6 @@ through the local API of Zotero 10.
 | `apply.py`, `guard.py`                                        | Write the plan; check each write against the pair              |
 | `api.py`, `auth.py`                                           | Local API client; the local key                                |
 | `state.py`, `conflicts.py`, `config.py`, `lock.py`, `logs.py` | The files of a pair                                            |
-| `pdf.py`                                                      | Remove annotations from a copy of a PDF                        |
 
 ## Rules
 

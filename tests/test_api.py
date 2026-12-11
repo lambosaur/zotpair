@@ -94,7 +94,6 @@ def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
         guard(),
         RunLog(tmp_path, "t", 1),
         save=lambda: None,
-        warn=lambda _m: None,
     )
     applier._post("personal", "items", [{"key": "AAAAAAAA"}, {"key": "BBBBBBBB"}], create=False)
     assert applier.written == 1

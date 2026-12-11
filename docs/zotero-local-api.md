@@ -20,6 +20,10 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 | There is no `collections/trash` endpoint (404).                                                                                                                       | Request                            |
 | `items?itemKey=...` ignores `includeTrashed`: trashed items are not returned. It also returns the children of the listed items. `items/<key>` returns a trashed item. | Request                            |
 | Writes: partial update, 412 per object in `failed`, `deleted: 0`, upload flow, whole-object update, collection update, collection delete with its subcollections.     | `tests/integration/` on 2026-12-04 |
+| A second upload to an attachment that already has a file gets 412.                                                                                                    | Request on 2026-12-07              |
+
+zotpair v1 uploads nothing: PDFs and other attachments never cross.
+The upload facts stay here as facts about the local API.
 
 ## From the documentation, not yet checked with a write
 
@@ -30,7 +34,7 @@ and read-only requests to Zotero 10.0.9 (schema 44) on macOS, on 2026-12-02.
 | A key without `remember` is used up by its first write.                                                                                                                                                                                           | `auth.py`   |
 | Local versions count transactions of the local database; they differ from zotero.org versions.                                                                                                                                                    | `engine.py` |
 | `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                                                       | `apply.py`  |
-| File upload: `POST <prefix>/items/<key>/file` (md5, filename, filesize, mtime) with `If-None-Match: *`; upload to the returned `/api/local/uploads/<key>`; `POST` again with `upload=<key>`. Only `imported_file` and `imported_url` attachments. | `api.py`    |
+| File upload: `POST <prefix>/items/<key>/file` (md5, filename, filesize, mtime) with `If-None-Match: *`; upload to the returned `/api/local/uploads/<key>`; `POST` again with `upload=<key>`. Only `imported_file` and `imported_url` attachments. | not used    |
 
 ## Open points
 
@@ -46,8 +50,10 @@ Run it before the first real sync, then tick the points that pass.
 - [x] `"deleted": 0` restores an item from the trash.
 - [x] An attachment item can be created in a group and its file uploaded through the local API.
 - [ ] That file reaches the group storage on zotero.org after Zotero syncs.
+      No longer concerns zotpair: v1 uploads nothing.
 - [ ] The answer when you have no file-edit right in the group
       (group permissions are not in the local metadata).
+      No longer concerns zotpair: v1 uploads nothing.
 - [ ] A trashed collection: does it disappear from `collections`, or does it carry `deleted: true`?
 - [x] An empty `citationKey` on a new item is accepted, and Zotero fills in a key of its own.
 - [ ] `keyring` on a headless Linux session and in a cron job (no session bus).

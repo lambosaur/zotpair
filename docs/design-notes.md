@@ -17,6 +17,8 @@ The user-facing rules are in `README.md`.
   parent and version. zotpair writes it only at the end of a clean `--execute` run.
   An object that the run did not write keeps the state read for the plan,
   so a change made during the run crosses at the next run.
+- PDFs and other attachments never cross.
+  PDF push was removed from v1; its last version is on the branch `archive/pdf-push`.
 
 ## Changes and conflicts
 
@@ -67,7 +69,6 @@ The user-facing rules are in `README.md`.
   so the result is the same whether Zotero patches or replaces objects.
   A later write of the same object in the run uses the version that the earlier write returned.
 - Updates carry the version of each object; a changed object fails with 412, and the run stops.
-- Uploads use `If-None-Match: *`, as the upload flow requires.
 - Before each create batch, `state.json` records what is sent (the recovery journal).
   After a lost answer, the next run pairs the copies that Zotero created:
   an item or a note with the same content, or, for a note,

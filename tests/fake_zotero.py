@@ -13,7 +13,6 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -69,10 +68,6 @@ class FakeZotero:
         self.server_id = SERVER_ID
         self.api_keys: set[str] = set()
         self.authorize_answers: list[tuple[int, dict[str, Any]]] = []
-        self.files: dict[tuple[str, str], Path] = {}  # attachment -> local file
-        self.uploaded: dict[tuple[str, str], bytes] = {}
-        self.uploads: dict[str, tuple[str, str, str]] = {}  # upload key -> (prefix, item, md5)
-        self.upload_data: dict[str, bytes] = {}
         self.tokens: set[str] = set()
         self.requests: list[tuple[str, str]] = []
         self.down = False
@@ -82,9 +77,7 @@ class FakeZotero:
         self.before_write: Callable[[FakeZotero, int], None] | None = None
         # Fails one object of a write: (prefix, index, object) -> error code, or None.
         self.reject: Callable[[str, int, dict[str, Any]], int | None] | None = None
-        self.relative_upload_url = False  # upload phase 1 answers with a path, not a URL
         self.local_api_enabled = True  # False: GET /api/ answers 403
-        self.upload_status = 201  # status of the upload of the file bytes
         self.replace_on_update = False  # True: an update replaces the whole object (PUT semantics)
         self._ids = (f"{n:08d}" for n in itertools.count(1))
 
@@ -159,19 +152,17 @@ class FakeZotero:
             tags=[{"tag": t} for t in tags or []],
         )
 
-    def add_pdf(self, prefix: str, parent: str, path: Path) -> str:
-        """Create a stored PDF attachment with a local file and return its key."""
-        key = self.add_item(
+    def add_pdf(self, prefix: str, parent: str) -> str:
+        """Create a stored PDF attachment (metadata only) and return its key."""
+        return self.add_item(
             prefix,
             itemType="attachment",
             parentItem=parent,
             linkMode="imported_url",
             title="Full Text PDF",
             contentType="application/pdf",
-            filename=path.name,
+            filename="a.pdf",
         )
-        self.files[(prefix, key)] = path
-        return key
 
     def edit(self, prefix: str, key: str, **changes: Any) -> None:  # noqa: ANN401
         """Change an item as a user would in Zotero."""
@@ -321,11 +312,6 @@ class FakeZotero:
         if len(rest) == 3 and rest[0] == "items" and rest[2] == "children":
             kids = [d for d in lib.items.values() if d.get("parentItem") == rest[1]]
             return self._json([self._obj(lib, d) for d in kids if visible(d)])
-        if len(rest) == 5 and rest[0] == "items" and rest[2:] == ["file", "view", "url"]:
-            file = self.files.get((prefix, rest[1]))
-            if file is None:
-                return httpx.Response(404, text="Not found")
-            return httpx.Response(200, text=file.resolve().as_uri())
         return httpx.Response(404, text=f"No endpoint {path}")
 
     def _check_auth(self, request: httpx.Request) -> httpx.Response | None:
@@ -343,10 +329,6 @@ class FakeZotero:
             if status == 200 and body.get("key"):
                 self.api_keys.add(str(body["key"]))
             return self._json(body, status)
-        if path.startswith("local/uploads/"):
-            if self.upload_status < 300:
-                self.upload_data[path.rsplit("/", 1)[-1]] = request.content
-            return httpx.Response(self.upload_status)
         denied = self._check_auth(request)
         if denied is not None:
             return denied
@@ -367,8 +349,6 @@ class FakeZotero:
             response = self._post_objects(lib, rest[0], json.loads(request.content))
         elif request.method == "DELETE" and rest[0] == "collections":
             response = self._delete_collection(lib, rest[1], request)
-        elif request.method == "POST" and rest[0] == "items" and rest[2:] == ["file"]:
-            response = self._file(lib, rest[1], request)
         else:
             response = httpx.Response(405, text="Method not allowed")
         if self.lose_response_at is not None and self.write_count == self.lose_response_at:
@@ -459,25 +439,3 @@ class FakeZotero:
                 item["collections"] = [c for c in item["collections"] if c not in doomed]
                 item["version"] = version
         return httpx.Response(204, headers={"Last-Modified-Version": str(version)})
-
-    def _file(self, lib: FakeLibrary, key: str, request: httpx.Request) -> httpx.Response:
-        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
-        if request.headers.get("If-None-Match") != "*":
-            return httpx.Response(428)
-        if "upload" in form:
-            prefix, item, md5 = self.uploads.pop(form["upload"])
-            self.uploaded[(prefix, item)] = self.upload_data.pop(form["upload"])
-            self.libs[prefix].items[item]["md5"] = md5  # Zotero records the file of the item
-            return httpx.Response(204)
-        upload_key = f"UP{len(self.uploads) + len(self.uploaded) + 1:06d}"
-        self.uploads[upload_key] = (lib.prefix, key, form["md5"])
-        return self._json(
-            {
-                "url": ("" if self.relative_upload_url else "http://localhost:23119")
-                + f"/api/local/uploads/{upload_key}",
-                "contentType": "application/pdf",
-                "prefix": "",
-                "suffix": "",
-                "uploadKey": upload_key,
-            }
-        )

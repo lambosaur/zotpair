@@ -8,7 +8,7 @@ from typing import Any
 from zotpair.api import Library, LocalApi
 from zotpair.config import Config
 from zotpair.errors import MissingError
-from zotpair.model import GROUP_ROOT, Attachment, Folder, Item, Note, Side, Tree
+from zotpair.model import GROUP_ROOT, Folder, Item, Note, Side, Tree
 
 KEY = re.compile(r"^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$")
 
@@ -70,7 +70,7 @@ def read_tree(
     root_name: str,
     matched_keys: set[str],
 ) -> Tree:
-    """Read one side: folders, items (trash included), child notes, attachments, relations."""
+    """Read one side: folders, items (trash included), child notes, relations."""
     side: Side = "personal" if lib.side == "personal" else "group"
     collections = api.collections(lib)
     review = _review_folder(collections, root, cfg.review_folder(side))
@@ -144,8 +144,6 @@ def read_tree(
             continue
         if data.get("itemType") == "note":
             tree.items[parent].notes[key] = Note(key=key, version=int(obj["version"]), data=data)
-        elif data.get("itemType") == "attachment":
-            tree.items[parent].attachments.append(Attachment(key=key, data=data))
     for key, item in tree.items.items():
         if item.trashed:
             continue

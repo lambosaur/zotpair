@@ -276,7 +276,6 @@ def test_unresolved_folder_names_folder(tmp_path: object) -> None:
         guard(),
         RunLog(Path(str(tmp_path)), "t", 1),
         save=lambda: None,
-        warn=lambda _m: None,
     )
     orphan = CreateFolder(
         side="group",

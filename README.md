@@ -8,8 +8,9 @@ You run it on your own machine.
 The other members of the group need no set-up and no special Zotero version.
 
 zotpair shares citations, the folder structure, tags with the `shared:` prefix,
-notes with a `shared:` tag, and, if you turn it on, a copy of each PDF without annotations.
-Your PDFs, annotations, other tags and other notes stay in your personal library.
+and notes with a `shared:` tag.
+PDFs and other attachments never cross, in either direction.
+Your annotations, other tags and other notes stay in your personal library.
 
 zotpair talks only to the Zotero app on your computer, through its local API
 (`http://localhost:23119/api/`).
@@ -22,7 +23,7 @@ Zotero's own sync moves the changes to and from zotero.org.
 | -------------- | ----------------------------------------------------------------------------------------- |
 | Zotero desktop | Version 10 or later, running, with data sync on.                                          |
 | Local API      | Zotero > Settings > Advanced: "Allow other applications on this computer to communicate". |
-| Group          | It exists, and you can edit its items and files. Create it on zotero.org.                 |
+| Group          | It exists, and you can edit its items. Create it on zotero.org.                           |
 | System         | macOS or Linux, Python 3.11 or later. uv can install Python for you; pipx uses yours.     |
 
 zotpair supports Zotero 10 and later, through version 3 of the local API.
@@ -75,7 +76,7 @@ Test on a test group and a test collection first.
 
 | Object                        | Personal → group                                    | Group → personal                             |
 | ----------------------------- | --------------------------------------------------- | -------------------------------------------- |
-| New item in the tree          | Created in the matching folder; PDFs if turned on   | Created in the matching folder, no PDF       |
+| New item in the tree          | Created in the matching folder, no PDF              | Same                                         |
 | Metadata fields (default)     | Copied into fields that are empty on the other side | Same                                         |
 | Citation key                  | Never                                               | Never                                        |
 | Tags                          | Only tags that start with `shared:`                 | Same                                         |
@@ -83,14 +84,8 @@ Test on a test group and a test collection first.
 | Folders                       | Created, renamed, moved; deleted only when empty    | Same                                         |
 | Item removed from the tree    | Group copy moved to `00_to_remove`                  | Personal copy moved to `00_removed_in_group` |
 | Item brought back to the tree | Group copy brought back too                         | A conflict if your copy is outside the tree  |
-| Annotations, other PDFs later | Never                                               | Never                                        |
-
-PDF push is off by default (`attachments: push: none`).
-With `push: stripped_pdf_on_create`,
-zotpair uploads a copy of each PDF without annotations when it creates the group copy of an item.
-Items synced before you turn it on get no PDF.
-A failed upload (no file-edit right, full storage) is retried at the next runs, and each run says so.
-Group files count against the zotero.org storage of the group owner.
+| PDFs, other attachments       | Never                                               | Never                                        |
+| Annotations                   | Never                                               | Never                                        |
 
 zotpair never deletes an item.
 It moves removed items to a review folder, where you or the group decide what to do.
@@ -132,7 +127,7 @@ A dry run prints the conflicts and exits with 2, but writes no file.
 
 `config.yaml` holds the options: whole group library or one group collection, review folder names,
 folder mirroring, tag and note prefixes, metadata policy
-(`none`, `fill_empty`, `overwrite`), PDF push, item types, and the number of logs to keep.
+(`none`, `fill_empty`, `overwrite`), item types, and the number of logs to keep.
 
 ## Exit codes
 

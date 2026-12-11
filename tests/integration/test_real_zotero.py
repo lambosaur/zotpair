@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import make_pdf
 from zotpair.api import Library, LocalApi
 from zotpair.auth import KeyStore
 from zotpair.paths import DEFAULT_HOME
@@ -110,25 +109,6 @@ def test_deleted_0_restores(real: Real) -> None:
     version = real.get(key)["version"]
     real.api.post_objects(real.group, "items", [{"key": key, "version": version, "deleted": 0}])
     assert not real.get(key).get("deleted")
-
-
-def test_upload_url_form(real: Real, tmp_path: Path) -> None:
-    parent = real.create("items", article("zotpair it: upload"))
-    attachment = real.create(
-        "items",
-        {
-            "itemType": "attachment",
-            "parentItem": parent,
-            "linkMode": "imported_file",
-            "title": "PDF",
-            "contentType": "application/pdf",
-            "filename": "zotpair-it.pdf",
-            "tags": [],
-        },
-    )
-    real.api.upload_file(
-        real.group, attachment, make_pdf(tmp_path / "zotpair-it.pdf"), "zotpair-it.pdf"
-    )
 
 
 def test_collection_delete_cascade(real: Real) -> None:

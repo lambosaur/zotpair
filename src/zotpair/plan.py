@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from zotpair.model import Side
 from zotpair.state import ItemMatch, KeyPair
@@ -149,23 +149,6 @@ class TrashNote(Action):
     def describe(self) -> str:
         """Return one line for the printed plan."""
         return f'move note {self.key} "{self.title}" to the trash'
-
-
-@dataclass(kw_only=True)
-class UploadPdf(Action):
-    """Upload a PDF of a personal item without annotations to its new group copy (phase 7)."""
-
-    side: Literal["group"] = "group"  # PDFs go to the group only
-    parent: Ref
-    attachment: str
-    title: str
-    filename: str
-    phase: ClassVar[int] = 7
-    verb: ClassVar[str] = "upload PDF"
-
-    def describe(self) -> str:
-        """Return one line for the printed plan."""
-        return f'upload PDF "{self.filename}" of {self.parent.key} without annotations'
 
 
 @dataclass(kw_only=True)

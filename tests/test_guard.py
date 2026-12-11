@@ -12,7 +12,7 @@ from zotpair.config import Config
 from zotpair.errors import ApiError, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
-from zotpair.model import GROUP_ROOT, Attachment, Folder, Item, Note, Side, Tree
+from zotpair.model import GROUP_ROOT, Folder, Item, Note, Side, Tree
 from zotpair.plan import DeleteFolder, Plan, UpdateItem
 from zotpair.state import State
 
@@ -55,7 +55,6 @@ def test_apply_refuses_to_delete_root_or_review(tmp_path: Path, key: str) -> Non
         guard(),
         RunLog(tmp_path, "test", 1),
         save=lambda: None,
-        warn=lambda _m: None,
     )
     applier.review["personal"] = "REVIEW01"
     with pytest.raises(ApiError, match="Refusing to delete"):
@@ -74,7 +73,6 @@ def tree_with_children() -> dict[Side, Tree]:
     item.notes["NOTE0002"] = Note(
         "NOTE0002", 1, {"itemType": "note", "note": "y", "tags": [{"tag": "shared:x"}]}
     )
-    item.attachments.append(Attachment("ATTACH01", {"itemType": "attachment"}))
     both["personal"].items["ITEM0001"] = item
     both["personal"].items["LOOSE001"] = Item(
         key="LOOSE001",
@@ -85,6 +83,7 @@ def tree_with_children() -> dict[Side, Tree]:
     return both
 
 
+# ATTACH01: a child attachment, which the tree does not read. LOOSE001: a standalone attachment.
 @pytest.mark.parametrize("key", ["ATTACH01", "LOOSE001"])
 def test_guard_refuses_attachment_update(key: str) -> None:
     with pytest.raises(WriteGuardError, match=key):
@@ -115,7 +114,6 @@ def test_reserved_field_in_update_refused(tmp_path: Path, field: str) -> None:
         guard(both),
         RunLog(tmp_path, "test", 1),
         save=lambda: None,
-        warn=lambda _m: None,
     )
     action = UpdateItem(side="personal", key="ITEM0001", version=1, fields={field: "x"})
     with pytest.raises(WriteGuardError, match=field):

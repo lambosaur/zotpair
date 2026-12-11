@@ -19,8 +19,7 @@ class WriteGuard:
     """Allow writes only to the trees, the review folders, and objects created in this run.
 
     Items: top-level items that may cross (not attachments or annotations; a standalone note only
-    while it carries the shared tag). Child notes: shared or paired notes. Attachments: only those
-    created in this run.
+    while it carries the shared tag). Child notes: shared or paired notes.
     """
 
     def __init__(

@@ -1,4 +1,4 @@
-"""Shared fixtures: a fake Zotero, a zotpair home folder, a pair, and small PDFs."""
+"""Shared fixtures: a fake Zotero, a zotpair home folder, and a pair."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Any
 import keyring
 import keyring.backend
 import keyring.errors
-import pikepdf
 import pytest
 from keyring.backends import fail
 
@@ -27,27 +26,6 @@ PERSONAL = "users/0"
 GROUP = f"groups/{GROUP_ID}"
 KEY = "k" * 32
 PAIR = "test"
-
-
-def make_pdf(path: Path, annotations: tuple[str, ...] = ("/Link", "/Highlight")) -> Path:
-    """Write a one-page PDF with annotations of the given subtypes (without /AcroForm)."""
-    pdf = pikepdf.new()
-    pdf.add_blank_page()
-    annots = pikepdf.Array(
-        [
-            pdf.make_indirect(
-                pikepdf.Dictionary(
-                    Type=pikepdf.Name.Annot,
-                    Subtype=pikepdf.Name(subtype),
-                    Rect=[0, 0, 10, 10],
-                )
-            )
-            for subtype in annotations
-        ]
-    )
-    pdf.pages[0].obj["/Annots"] = annots
-    pdf.save(path)
-    return path
 
 
 @dataclass

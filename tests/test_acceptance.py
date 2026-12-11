@@ -10,12 +10,11 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import GROUP, KEY, PAIR, PERSONAL, Env, make_pdf
+from tests.conftest import GROUP, KEY, PAIR, PERSONAL, Env
 from tests.fake_zotero import SERVER_ID, FakeZotero
 from tests.test_lock import HOLD_WITH_PAIRLOCK, holder
 from zotpair.api import LocalApi
 from zotpair.errors import Exit
-from zotpair.pdf import count_annotations
 from zotpair.plan import UpdateItem
 from zotpair.sync import Console, run_sync
 
@@ -39,10 +38,8 @@ def versions(zot: FakeZotero) -> tuple[int, int]:
 
 
 # 1
-def test_first_run_pushes_items_folders_pdfs(env: Env, tmp_path: Path) -> None:
-    env.configure("push: none", "push: stripped_pdf_on_create")
+def test_first_run_pushes_items_folders_not_pdfs(env: Env) -> None:
     zot = env.zot
-    pdf = make_pdf(tmp_path / "a.pdf", ("/Link", "/Highlight", "/Text"))
     a = zot.add_item(
         PERSONAL,
         [env.root],
@@ -54,12 +51,11 @@ def test_first_run_pushes_items_folders_pdfs(env: Env, tmp_path: Path) -> None:
             tags=[{"tag": "red"}, {"tag": "shared:review"}],
         ),
     )
-    zot.add_pdf(PERSONAL, a, pdf)
+    zot.add_pdf(PERSONAL, a)
     zot.add_note(PERSONAL, a, "<p>shared idea</p>", ["shared:x"])
     zot.add_note(PERSONAL, a, "<p>private idea</p>")
     b = zot.add_item(PERSONAL, [env.folders["models"]], **article("Beta", url="https://b.org/x"))
     c = zot.add_item(PERSONAL, [env.folders["benchmarks"]], **article("Gamma", DOI="10.1/c"))
-    original = pdf.read_bytes()
 
     first_sync(env)
 
@@ -75,25 +71,20 @@ def test_first_run_pushes_items_folders_pdfs(env: Env, tmp_path: Path) -> None:
     assert group.items[ga]["extra"] == "PMCID: 1"
     notes = zot.children(GROUP, ga, "note")
     assert [n["note"] for n in notes] == ["<p>shared idea</p>"]
-    (attachment,) = zot.children(GROUP, ga, "attachment")
-    uploaded = tmp_path / "uploaded.pdf"
-    uploaded.write_bytes(zot.uploaded[(GROUP, attachment["key"])])
-    assert count_annotations(uploaded) == 0
-    assert b"/Link" in uploaded.read_bytes()
-    assert pdf.read_bytes() == original
+    assert zot.children(GROUP, ga, "attachment") == []  # PDFs never cross
     # The next run has nothing to do.
     assert env.sync() == Exit.OK
     assert "Plan: 0 writes." in env.output, env.output
 
 
 # 2
-def test_collaborator_item_in_group_subfolder(env: Env, tmp_path: Path) -> None:
+def test_collaborator_item_in_group_subfolder(env: Env) -> None:
     zot = env.zot
     zot.add_item(PERSONAL, [env.folders["models"]], **article("Seed", DOI="10.1/s"))
     first_sync(env)
     models = zot.collection_by_name(GROUP, "models")
     g = zot.add_item(GROUP, [models], **article("New in group", DOI="10.1/new"))
-    zot.add_pdf(GROUP, g, make_pdf(tmp_path / "g.pdf"))
+    zot.add_pdf(GROUP, g)
     first_sync(env)
     p = env.personal_item(g)
     assert zot.lib(PERSONAL).items[p]["collections"] == [env.folders["models"]]
@@ -171,21 +162,17 @@ def test_one_group_duplicate_trashed(env: Env) -> None:
 
 
 # 8
-def test_same_doi_added_on_both_sides(env: Env, tmp_path: Path) -> None:
-    env.configure("push: none", "push: stripped_pdf_on_create")  # a match must not upload
+def test_same_doi_added_on_both_sides(env: Env) -> None:
     zot = env.zot
     first_sync(env)
-    pdf = make_pdf(tmp_path / "p.pdf")
-    original = pdf.read_bytes()
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
-    zot.add_pdf(PERSONAL, p, pdf)
+    zot.add_pdf(PERSONAL, p)
     g = zot.add_item(GROUP, [], **article("Alpha", DOI="doi:10.1/A"))
     first_sync(env)
     assert len(zot.top_items(GROUP)) == 1
     assert len(zot.top_items(PERSONAL)) == 1
     assert env.group_item(p) == g
-    assert zot.uploaded == {}
-    assert pdf.read_bytes() == original
+    assert zot.children(GROUP, g, "attachment") == []
 
 
 # 9

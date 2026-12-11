@@ -6,13 +6,11 @@ that this client relies on, and which of them were checked against Zotero 10.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import httpx
 
@@ -92,7 +90,7 @@ class LocalApi:
                 raise WriteOutcomeUnknown(
                     f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
                     "Zotero may have applied it. Run the sync again: zotpair finds the items "
-                    "and notes it created, and retries unfinished PDF uploads."
+                    "and notes it created."
                 ) from exc
             raise ZoteroUnavailable(
                 f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
@@ -214,22 +212,6 @@ class LocalApi:
         )
         return result
 
-    def file_path(self, lib: Library, key: str) -> Path | None:
-        """Return the local path of the file of an attachment, or None if it has no file.
-
-        Raises:
-            ApiError: Zotero answered with an error other than 404.
-        """
-        response = self._send("GET", f"{lib.prefix}/items/{key}/file/view/url")
-        if response.status_code == 404:
-            return None
-        if response.status_code != 200:
-            raise ApiError(f"File address of attachment {key} returned HTTP {response.status_code}.")
-        parsed = urlparse(response.text.strip())
-        if parsed.scheme != "file":
-            return None
-        return Path(unquote(parsed.path))
-
     # ---- authorization ----
 
     def authorize(self, app_name: str) -> dict[str, Any]:
@@ -322,42 +304,3 @@ class LocalApi:
             return False
         self._check_write(response, f"Delete of collection {key} in {lib.prefix}")
         return True
-
-    def upload_file(self, lib: Library, item_key: str, path: Path, filename: str) -> None:
-        """Upload the file of a new attachment item (three-phase upload flow)."""
-        content = path.read_bytes()
-        stat = path.stat()
-        form = {
-            "md5": hashlib.md5(content).hexdigest(),  # noqa: S324 - the API asks for MD5
-            "filename": filename,
-            "filesize": str(len(content)),
-            "mtime": str(int(stat.st_mtime * 1000)),
-        }
-        endpoint = f"{lib.prefix}/items/{item_key}/file"
-        headers = self._write_headers({"If-None-Match": "*"})
-        response = self._send("POST", endpoint, data=form, headers=headers)
-        self._check_write(response, f"Upload authorization of {item_key}")
-        auth = response.json()
-        if auth.get("exists"):
-            return
-        url = str(auth["url"])
-        if url.startswith("/") and not url.startswith("//"):
-            url = str(self.client.base_url.join(url))  # a path on the Zotero server
-        if urlparse(url).hostname not in LOCAL_HOSTS:
-            raise ApiError(f"Upload of {item_key}: the upload address is not on localhost ({url}).")
-        payload = auth.get("prefix", "").encode() + content + auth.get("suffix", "").encode()
-        upload = self._send(
-            "POST",
-            url,
-            content=payload,
-            headers={
-                "Content-Type": auth.get("contentType", "application/octet-stream"),
-                "Zotero-Server-ID": self.server_id or "",
-            },
-        )
-        if upload.status_code >= 300:
-            raise ApiError(f"Upload of {item_key} returned HTTP {upload.status_code}.")
-        response = self._send(
-            "POST", endpoint, data={"upload": str(auth["uploadKey"])}, headers=headers
-        )
-        self._check_write(response, f"Upload registration of {item_key}")

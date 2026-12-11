@@ -49,7 +49,6 @@ from zotpair.plan import (
     UpdateFolder,
     UpdateItem,
     UpdateNote,
-    UploadPdf,
 )
 from zotpair.state import FolderSnap, ItemMatch, ItemSnap, KeyPair, PendingCreate, SideSnap, State
 from zotpair.yamlio import FlowMap
@@ -1321,10 +1320,7 @@ class Planner:
         return data
 
     def create(self, side: Side, source: Item, replaces: str | None = None) -> None:
-        """Plan a new copy of an item on `side`, with its shared notes.
-
-        To the group, it also plans the upload of each PDF, if `attachments.push` asks for it.
-        """
+        """Plan a new copy of an item on `side`, with its shared notes."""
         src = other(side)
         if replaces is not None:
             # The notes of the gone copy are gone too: their pairs would raise false conflicts.
@@ -1349,19 +1345,6 @@ class Planner:
         for note in source.notes.values():
             if self._shared_note(note):
                 self._create_note(side, note, source)
-        if side == "group" and self.cfg.attachments_push == "stripped_pdf_on_create":
-            for att in source.attachments:
-                if att.is_pdf_file:
-                    filename = str(att.data.get("filename") or "") or f"{att.key}.pdf"
-                    self.plan.actions.append(
-                        UploadPdf(
-                            side="group",
-                            parent=Ref("personal", source.key),
-                            attachment=att.key,
-                            title=str(att.data.get("title") or filename),
-                            filename=filename,
-                        )
-                    )
 
 
 def build_snapshot(

@@ -84,17 +84,6 @@ class PendingCreate:
 
 
 @dataclass
-class PendingUpload:
-    """A PDF push that did not finish: zotpair tries it again at the next runs."""
-
-    personal_attachment: str
-    group_attachment: str  # "" until the group attachment item exists
-    filename: str
-    personal_parent: str = ""
-    group_parent: str = ""
-
-
-@dataclass
 class Session:
     """All runs from the first stop on a conflict to the next clean finish."""
 
@@ -118,7 +107,6 @@ class State:
     session: Session | None = None
     last_run: dict[str, Any] | None = None
     pending_creates: list[PendingCreate] = field(default_factory=list)
-    pending_uploads: list[PendingUpload] = field(default_factory=list)
 
     def to_json(self) -> str:
         """Return the JSON text of the state."""
@@ -136,7 +124,6 @@ class State:
                 "session": data["session"],
                 "last_run": data["last_run"],
                 "pending_creates": data["pending_creates"],
-                "pending_uploads": data["pending_uploads"],
             },
             indent=1,
             ensure_ascii=False,
@@ -195,7 +182,7 @@ class State:
             session=session,
             last_run=data.get("last_run"),
             pending_creates=[PendingCreate(**p) for p in data.get("pending_creates", [])],
-            pending_uploads=[PendingUpload(**p) for p in data.get("pending_uploads", [])],
+            # "pending_uploads" (PDF push, removed from v1) is ignored: nothing can retry them.
         )
         state.validate()
         return state
