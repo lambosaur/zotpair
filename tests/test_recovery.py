@@ -8,6 +8,7 @@ from tests.conftest import GROUP, PERSONAL, Env
 from tests.fake_zotero import FakeZotero
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
+from zotpair.guard import WriteGuard
 from zotpair.state import State
 
 
@@ -371,3 +372,32 @@ def test_restore_finds_trashed_copy_outside_the_tree(env: Env) -> None:
     assert env.group_item(p) == g  # restored, not created again
     assert not zot.lib(GROUP).items[g].get("deleted")
     assert shared_root in zot.lib(GROUP).items[g]["collections"]
+
+
+@pytest.mark.parametrize("kind", ["item", "note"])
+def test_interrupt_while_recording_creates_no_duplicate(
+    env: Env, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    zot = env.zot
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    first_sync(env)
+    g = env.group_item(p)
+    if kind == "note":
+        zot.add_note(PERSONAL, p, "<p>idea</p>", ["shared:x"])
+    else:
+        title_only(env, 1)
+    interrupted: list[str] = []
+
+    def interrupt(_guard: WriteGuard, _side: str, key: str) -> None:
+        if not interrupted:  # Ctrl-C after Zotero answered, before zotpair recorded the key
+            interrupted.append(key)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(WriteGuard, "created_item", interrupt)
+    assert env.sync() == Exit.ERROR
+    assert interrupted
+    first_sync(env)
+    assert len(zot.top_items(GROUP)) == (1 if kind == "note" else 2)
+    assert len(zot.children(GROUP, g, "note")) == (1 if kind == "note" else 0)
+    first_sync(env)
+    assert "Plan: 0 writes." in env.output

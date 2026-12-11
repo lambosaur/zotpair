@@ -324,7 +324,6 @@ class Applier:
                     [(a.source.key, None, item_content_hash(a.data)) for a in chunk],
                 )
                 result = self._post(side, "items", objects, create=True)
-                self._answered(entries)
                 for index, action in enumerate(chunk):
                     if index not in result.successful:
                         continue
@@ -334,6 +333,7 @@ class Applier:
                     self.written_keys[side].add(key)
                     source = action.source.key
                     self._logged(side, "create", item=key, source=source, to=action.where)
+                self._answered(entries)  # after the records: a stop in the loop keeps the journal
                 self.save()
                 self._raise_failed(side, "items", objects, result)
 
@@ -398,7 +398,6 @@ class Applier:
                     ],
                 )
                 result = self._post(side, "items", objects, create=True)
-                self._answered(entries)
                 for index, action in enumerate(chunk):
                     if index not in result.successful:
                         continue
@@ -412,6 +411,7 @@ class Applier:
                     self.state.notes.append(pair)
                     self.written_keys[side].add(str(objects[index]["parentItem"]))
                     self._logged(side, "create_note", item=key, source=action.source.key)
+                self._answered(entries)  # after the records: a stop in the loop keeps the journal
                 self.save()
                 self._raise_failed(side, "items", objects, result)
             changes: list[UpdateNote | TrashNote] = [
