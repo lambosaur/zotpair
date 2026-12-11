@@ -401,3 +401,24 @@ def test_interrupt_while_recording_creates_no_duplicate(
     assert len(zot.children(GROUP, g, "note")) == (1 if kind == "note" else 0)
     first_sync(env)
     assert "Plan: 0 writes." in env.output
+
+
+def test_older_identical_item_not_adopted(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    (p,) = title_only(env, 1)
+    older: list[str] = []
+
+    def collaborator(fake: FakeZotero, count: int) -> None:
+        if count == 1:  # an identical item added before the send arrives during the run
+            data = {**article("Item 0"), "dateAdded": "2000-01-01T00:00:00Z"}
+            older.append(fake.add_item(GROUP, [], **data))
+
+    zot.before_write = collaborator
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.before_write = None
+    zot.lose_response_at = None
+    (copy,) = set(zot.top_items(GROUP)) - set(older)
+    first_sync(env)
+    assert env.group_item(p) == copy

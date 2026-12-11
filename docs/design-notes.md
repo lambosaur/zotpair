@@ -78,8 +78,8 @@ The user-facing rules are in `README.md`.
 - Updates carry the version of each object; a changed object fails with 412, and the run stops.
 - Before each create batch, `state.json` records what is sent (the recovery journal).
   After a lost answer, the next run pairs the copies that Zotero created:
-  an item or a note with the same content, or, for a note,
-  the most similar note created after the send (similarity at least 0.8).
+  an item with the same content, created after the send; a note with the same content,
+  or else the most similar note created after the send (similarity at least 0.8).
   For an exact copy, the sent content becomes the base of the pair,
   so later edits follow the normal rules; a note found by similarity has no base,
   so different texts are a conflict.

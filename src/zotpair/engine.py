@@ -563,6 +563,7 @@ class Planner:
             if self._match_with(side, key) is None
             and self.in_tree(item)
             and item_content_hash(item.data) == entry.content_hash
+            and str(item.data.get("dateAdded") or "") >= entry.sent_at
         )
         if not copies:
             self.plan.warnings.append(
