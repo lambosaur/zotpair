@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from tests.conftest import GROUP, PERSONAL, Env
@@ -598,3 +599,25 @@ def test_item_removed_after_stopped_run_follows_removal(env: Env, removed: str) 
         assert zot.lib(PERSONAL).items[a]["collections"] == [review]
     first_sync(env)
     assert "Plan: 0 writes." in env.output
+
+
+def test_journal_on_disk_before_send(env: Env) -> None:
+    first_sync(env)
+    title_only(env, 3)
+    original = env.zot.handle
+
+    def kill_after_create(request: httpx.Request) -> httpx.Response:
+        response = original(request)
+        if request.method == "POST" and request.url.path.endswith("/items"):
+            env.zot.handle = original  # type: ignore[method-assign]
+            raise SystemExit(
+                "killed after Zotero wrote the batch"
+            )  # no error handler of zotpair runs
+        return response
+
+    env.zot.handle = kill_after_create  # type: ignore[method-assign]
+    with pytest.raises(SystemExit):
+        env.sync()
+    first_sync(env)  # only the journal saved before the send can pair the 3 copies
+    assert len(env.zot.top_items(GROUP)) == 3
+    assert env.state().pending_creates == []
