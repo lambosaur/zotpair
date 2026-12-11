@@ -470,3 +470,21 @@ def test_lost_answer_on_create_again_no_duplicate(env: Env, gone: str, ids: dict
         assert [i["title"] for i in zot.top_items(prefix).values()] == ["Beta"]
     first_sync(env)
     assert "Plan: 0 writes." in env.output
+
+
+def test_standalone_copy_edited_after_crash_pairs_by_similarity(env: Env) -> None:
+    zot = env.zot
+    first_sync(env)
+    note = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>Key idea one</p>", tags=[{"tag": "shared:x"}]
+    )
+    lose_next_write(env)
+    assert env.sync() == Exit.ZOTERO
+    zot.lose_response_at = None
+    (copy,) = zot.top_items(GROUP)
+    zot.edit(GROUP, copy, note="<p>Key idea one!</p>")
+    # Paired by similarity, as a child note: no known base, so different texts are a conflict.
+    assert env.sync() == Exit.CONFLICTS, env.output
+    assert "type: content" in env.conflicts_file().read_text()
+    assert list(zot.top_items(GROUP)) == [copy]
+    assert zot.lib(PERSONAL).items[note]["note"] == "<p>Key idea one</p>"

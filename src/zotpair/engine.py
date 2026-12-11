@@ -8,6 +8,7 @@ choice becomes actions.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
@@ -73,6 +74,22 @@ _SIMILAR = 0.8  # minimum text similarity to take an edited note as the lost cop
 def _same(a: object, b: object) -> bool:
     """Return True for equal values; an empty value and a missing one are equal."""
     return a == b or (is_empty(a) and is_empty(b))
+
+
+def _most_similar(html: str, notes: Iterable[Note | Item], sent_at: str) -> str | None:
+    """Return the key of the note most similar to `html`, among the notes added after the send.
+
+    Returns:
+        None if no note reaches the similarity threshold: zotpair then creates the copy again.
+    """
+    text = plain(html, 10**9)
+    scored = [
+        (SequenceMatcher(None, text, plain(str(n.data.get("note") or ""), 10**9)).ratio(), n.key)
+        for n in notes
+        if str(n.data.get("dateAdded") or "") >= sent_at
+    ]
+    best = max(scored, default=None)
+    return best[1] if best is not None and best[0] >= _SIMILAR else None
 
 
 @dataclass
@@ -560,14 +577,22 @@ class Planner:
         # A matched source: only a create again whose match still holds the gone copy.
         if source is None or (match is not None and entry.replaces not in held):
             return
-        copies = sorted(
-            key
-            for key, item in self.trees[side].items.items()
-            if self._match_with(side, key) is None
-            and self.in_tree(item)
-            and item_content_hash(item.data) == entry.content_hash
+        free = [
+            item
+            for key, item in sorted(self.trees[side].items.items())
+            if self._match_with(side, key) is None and self.in_tree(item)
+        ]
+        copies = [
+            item.key
+            for item in free
+            if item_content_hash(item.data) == entry.content_hash
             and str(item.data.get("dateAdded") or "") >= entry.sent_at
-        )
+        ]
+        if not copies and source.item_type == "note":
+            # A standalone note follows the rule of a child note: the most similar new note.
+            notes = [item for item in free if item.item_type == "note"]
+            similar = _most_similar(str(source.data.get("note") or ""), notes, entry.sent_at)
+            copies = [] if similar is None else [similar]
         if not copies:
             self.plan.warnings.append(
                 f"The copy of item {entry.source} was not found after a lost answer; "
@@ -585,16 +610,19 @@ class Planner:
             match.group = [copy.key, *(k for k in match.group if k != entry.replaces)]
         else:
             match.personal = copy.key
-        for item, base_side in ((copy, side), (source, src)):
-            self.item_bases[(base_side, item.key)] = ItemSnap(
-                version=item.version,
-                in_tree=True,
-                trashed=False,
-                folders=sorted(item.folders),
-                fields=self.fields_of(copy),
-                tags=prefixed(tag_names(copy.data), self._tag_prefix(copy)),
-                notes={},
-            )
+        if item_content_hash(copy.data) == entry.content_hash:
+            # The copy holds what was sent: that is the base of both items.
+            for item, base_side in ((copy, side), (source, src)):
+                self.item_bases[(base_side, item.key)] = ItemSnap(
+                    version=item.version,
+                    in_tree=True,
+                    trashed=False,
+                    folders=sorted(item.folders),
+                    fields=self.fields_of(copy),
+                    tags=prefixed(tag_names(copy.data), self._tag_prefix(copy)),
+                    notes={},
+                )
+        # A note found by similarity has no known base: different texts become a conflict.
         self.plan.info.append(f"Recovered copy {copy.key} of item {entry.source} (lost answer).")
 
     def _recover_note(self, entry: PendingCreate, side: Side) -> None:
@@ -623,15 +651,8 @@ class Planner:
             None,
         )
         if chosen is None:
-            text = plain(source.html, 10**9)
-            scored = [
-                (SequenceMatcher(None, text, plain(n.html, 10**9)).ratio(), n.key, n)
-                for n in free
-                if str(n.data.get("dateAdded") or "") >= entry.sent_at
-            ]
-            best = max(scored, default=None, key=lambda t: (t[0], t[1]))
-            if best is not None and best[0] >= _SIMILAR:
-                chosen = best[2]
+            similar = _most_similar(source.html, free, entry.sent_at)
+            chosen = None if similar is None else target.notes[similar]
         if chosen is None:
             self.plan.warnings.append(
                 f"The copy of note {entry.source} was not found after a lost answer; "
