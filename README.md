@@ -166,6 +166,10 @@ ZOTPAIR_KEY_STORE=file zotpair sync panorama --execute     # once, in a terminal
 The file holds one line per Zotero database. zotpair also uses it when no keyring backend exists,
 and then prints a warning at each run.
 
+A job that has no key, or whose key Zotero rejected, stops with exit code 4.
+Its message gives the command to run once in a terminal,
+with `ZOTPAIR_KEY_STORE=file` when the job keeps the key in the file.
+
 ## Development
 
 See `CONTRIBUTING.md`.

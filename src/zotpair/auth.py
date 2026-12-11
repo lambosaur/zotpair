@@ -175,9 +175,11 @@ def authorize(
         AuthorizationError: no terminal, the dialog was denied, or a one-write key was given.
     """
     if not interactive:
+        # The terminal run must store the key where this run reads it, else the user loops.
+        env = f"{KEY_STORE_ENV}=file " if store.uses_file else ""
         raise AuthorizationError(
             "No local key is stored, and this run has no terminal to ask for one. "
-            f"Run `zotpair sync {pair} --execute` once in a terminal."
+            f"Run `{env}zotpair sync {pair} --execute` once in a terminal."
         )
     say(notice(store))
     wait()

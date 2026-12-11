@@ -35,6 +35,28 @@ def test_file_store_by_env(
     assert any("ZOTPAIR_KEY_STORE=file" in line for line in env.output)
 
 
+@pytest.mark.parametrize("revoked", [False, True])
+def test_job_without_key_names_the_file_store(
+    env: Env, memory_keyring: MemoryKeyring, monkeypatch: pytest.MonkeyPatch, revoked: bool
+) -> None:
+    """A job that keeps the key in the file must not send the user to a run that uses the keyring."""
+    monkeypatch.setenv("ZOTPAIR_KEY_STORE", "file")
+    if revoked:
+        env.zot.api_keys.clear()  # the stored key is rejected, then deleted
+    else:
+        (env.home / "local_key").unlink()
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    assert env.sync() == Exit.ZOTERO
+    assert f"Run `ZOTPAIR_KEY_STORE=file zotpair sync {PAIR} --execute` once" in env.output[-1]
+
+
+def test_job_without_key_keyring_store(env: Env, memory_keyring: MemoryKeyring) -> None:
+    (env.home / "local_key").unlink()
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    assert env.sync() == Exit.ZOTERO
+    assert f"Run `zotpair sync {PAIR} --execute` once in a terminal" in env.output[-1]
+
+
 def test_old_fallback_file_with_working_keyring_not_reported_as_no_backend(
     env: Env, memory_keyring: MemoryKeyring
 ) -> None:
