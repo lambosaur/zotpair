@@ -118,11 +118,13 @@ The user-facing rules are in `README.md`.
 - Updates of one item (fields, folders, tags, restore) go in one write.
 - A folder gets at most one update in a run:
   a forced delete that moves a subfolder up changes the update already planned for it.
-- Each update sends the whole object as zotpair read it, with the changes applied,
+- Each item or note update sends the whole object as zotpair read it, with the changes applied,
   so the result is the same whether Zotero patches or replaces objects.
+  A folder update sends only its name and parent, with its key and version: Zotero patches it
+  (checked, `docs/zotero-local-api.md`).
   A later write of the same object in the run uses the version that the earlier write returned.
 - Updates carry the version of each object; a changed object fails with 412, and the run stops.
-- Before each create batch, `state.json` records what is sent (the recovery journal).
+- Before each batch of item or note creates, `state.json` records what is sent (the recovery journal).
   After a lost answer, the next run pairs the copies that Zotero created:
   an item with the same content, created after the send; a note with the same content,
   or else the most similar note created after the send (similarity at least 0.8).
@@ -135,6 +137,9 @@ The user-facing rules are in `README.md`.
   so different texts are a conflict.
   The copy of a create again (its earlier copy was deleted for good, or is private) takes the place of
   the gone copy in the match, as an answered create does.
+- Folder creates are not journaled.
+  After a lost answer, the next run matches the new folder by name and parent, like any new folder,
+  and finds the review folder by its name.
 - The applier saves `state.json` after each batch.
 - Each run, dry runs included, deletes the oldest logs beyond `logs.keep`;
   it never deletes the log of the open session.

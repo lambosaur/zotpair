@@ -44,7 +44,8 @@ Run it before the first real sync, then tick the points that pass.
 
 - [x] Multi-object `POST` with `key` and `version` patches objects
   (partial objects keep the other fields).
-  zotpair sends whole objects anyway; whole objects are accepted too.
+  zotpair sends whole item and note objects anyway; whole objects are accepted too.
+  A folder update sends only the name and the parent.
 - [x] A failed precondition of one object comes back in `failed` with code 412;
       the other objects are written.
 - [x] `"deleted": 0` restores an item from the trash.
