@@ -61,6 +61,19 @@ def test_identifier_order() -> None:
     assert compare(ids(title="A"), ids(title="B")) == "none"
 
 
+def test_book_section_isbn_ignored() -> None:
+    """Chapters share the ISBN of their book: it does not match them (R2-06)."""
+    book = {"ISBN": "978-3-16-148410-0", "date": "2020", "creators": [{"lastName": "Smith"}]}
+    splicing = ids(**book, itemType="bookSection", title="Splicing")
+    decay = ids(**book, itemType="bookSection", title="Decay")
+    assert compare(splicing, decay) == "none"
+    assert compare(splicing, ids(**book, itemType="book", title="Handbook of RNA")) == "none"
+    assert compare(splicing, ids(**book, itemType="bookSection", title="Splicing")) == "maybe"
+    result = match_items({"PA": splicing, "PB": decay}, {"GB": decay}, {}, {})
+    assert result.pairs == [] and result.personal_duplicates == []
+    assert result.identity == [("PB", "GB")] and result.new_personal == ["PA"]
+
+
 def test_matching_duplicates() -> None:
     result = match_items(
         personal={"P1": ids(DOI="10.1/a"), "P2": ids(DOI="10.1/a"), "P3": ids(DOI="10.1/c")},

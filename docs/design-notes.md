@@ -47,6 +47,10 @@ The user-facing rules are in `README.md`.
   The first kind that both items have decides.
 - A different DOI, ISBN, arXiv ID or PMID means two documents.
   A different URL does not stop the comparison: the same paper has many URLs.
+- A book section (`bookSection`) is compared without its ISBN: it holds the ISBN of its book,
+  which every chapter shares.
+  DOI, URL or the title check decide, so two chapters with different titles,
+  or a book and one of its chapters, stay two items.
 - A personal item with the same identifier as an item
   that already has a match is a personal duplicate: zotpair warns and does not push it.
   Two new personal items with the same identifier in one run: only the first is pushed.

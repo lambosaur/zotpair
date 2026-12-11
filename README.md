@@ -93,6 +93,8 @@ A shared note that loses its `shared:` tag, or goes to the trash, sends its copy
 
 Items match by DOI, URL, ISBN, arXiv ID or PMID.
 Two different DOIs, ISBNs, arXiv IDs or PMIDs mean two documents; different URLs do not.
+A book chapter (`bookSection`) is compared without its ISBN, which is the ISBN of the whole book:
+its DOI, its URL or its title decide.
 Two items with the same title, year and first author but no shared identifier are a conflict:
 you decide.
 

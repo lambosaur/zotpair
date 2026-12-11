@@ -143,11 +143,15 @@ class Identifiers:
 
     @classmethod
     def of(cls, data: dict[str, Any]) -> Identifiers:
-        """Return the identifiers of an item from its data."""
+        """Return the identifiers of an item from its data.
+
+        A book section has no ISBN here: it holds the ISBN of its book, shared by all chapters.
+        """
+        chapter = data.get("itemType") == "bookSection"
         return cls(
             doi=doi(data),
             url=norm_url(data.get("url")),
-            isbn=norm_isbns(data.get("ISBN")),
+            isbn=frozenset() if chapter else norm_isbns(data.get("ISBN")),
             arxiv=arxiv_id(data),
             pmid=pmid(data),
             title=title_key(data),
