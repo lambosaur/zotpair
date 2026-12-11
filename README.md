@@ -178,8 +178,9 @@ ZOTPAIR_KEY_STORE=file zotpair sync panorama --execute     # once, in a terminal
 0 * * * * ZOTPAIR_KEY_STORE=file /home/me/.local/bin/zotpair sync panorama --execute
 ```
 
-The file holds one line per Zotero database. zotpair also uses it when no keyring backend exists,
-and then prints a warning at each run.
+The file holds one line per Zotero database. zotpair also uses it when no keyring backend exists.
+Each `sync --execute` run that reads the key from the file prints a warning with the file
+and the reason, also when you chose the file with `ZOTPAIR_KEY_STORE=file`.
 
 A run whose plan has warnings (a personal duplicate not pushed, a field not copied, ...) exits with 0.
 Its last line is `Done: <n> objects written, <m> warnings.`,
