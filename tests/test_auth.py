@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import io
+import logging
+import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import httpx
 import pytest
 
 from tests.conftest import GROUP, KEY, PAIR, PERSONAL, Env, MemoryKeyring
-from tests.fake_zotero import SERVER_ID
+from tests.fake_zotero import SERVER_ID, FakeZotero
 from tests.test_acceptance import article
 from zotpair.api import LocalApi
 from zotpair.auth import KeyStore
@@ -167,3 +176,78 @@ def test_status_with_locked_keyring(env: Env, memory_keyring: MemoryKeyring) -> 
     lines: list[str] = []
     assert status(PAIR, Console(say=lines.append)) == Exit.OK
     assert any(line.startswith("Key:") and "cannot be read" in line for line in lines)
+
+
+@contextmanager
+def served(zot: FakeZotero) -> Iterator[str]:
+    """Serve the fake on a real localhost socket, so that httpcore runs and logs too."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            return None
+
+        def answer(self) -> None:
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            url = f"http://127.0.0.1{self.path}"
+            headers = dict(self.headers.items())
+            response = zot.handle(httpx.Request(self.command, url, headers=headers, content=body))
+            self.send_response(response.status_code)
+            for name, value in response.headers.items():
+                if name.lower() != "content-length":
+                    self.send_header(name, value)
+            self.send_header("Content-Length", str(len(response.content)))
+            self.end_headers()
+            self.wfile.write(response.content)
+
+        do_GET = do_POST = do_DELETE = answer
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/api/"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_new_key_from_authorize_never_printed_or_logged(
+    env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The key that arrives in the `local/authorize` answer, then goes into each write."""
+    import click
+
+    from zotpair import cli
+
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def press_enter(*_args: object, **_kwargs: object) -> str:
+        logging.getLogger("httpx").setLevel(logging.DEBUG)  # --verbose sets WARNING before
+        return ""
+
+    new_key = "n" * 32
+    (env.home / "local_key").unlink()
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    env.zot.authorize_answers.append((200, {"key": new_key, "remember": True}))
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")  # restored after the test
+    monkeypatch.setattr(sys, "stdin", Terminal())
+    monkeypatch.setattr(click, "prompt", press_enter)
+    with served(env.zot) as url:
+        monkeypatch.setattr(
+            cli, "make_api", lambda: LocalApi(httpx.Client(base_url=url, trust_env=False))
+        )
+        with pytest.raises(SystemExit) as caught:
+            cli.main(["sync", PAIR, "--execute", "--verbose"])
+    assert caught.value.code == Exit.OK
+    assert (env.home / "local_key").read_text() == f"{SERVER_ID} {new_key}\n"
+    assert len(env.zot.top_items(GROUP)) == 1  # the writes used the new key
+    assert {"httpx", "httpcore.http11"} <= {r.name for r in caplog.records}
+    captured = capsys.readouterr()
+    texts = [captured.out, captured.err, caplog.text]
+    texts += [f.read_text() for f in env.pair_dir.rglob("*") if f.is_file()]
+    assert all(new_key not in text for text in texts)
