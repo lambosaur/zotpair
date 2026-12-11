@@ -81,8 +81,53 @@ def test_mid_apply_error_counts_written(env: Env) -> None:
     env.zot.reject = reject_once(GROUP, "Item 55", 409)  # type: ignore[assignment]
     assert env.sync() == Exit.ERROR
     assert env.output[-1].endswith(
-        "59 objects were written before the error; state.json records them."
+        "59 objects were written before the error; state.json records them, "
+        "and the next run goes on from there."
     )
+
+
+@pytest.mark.parametrize(
+    ("stop", "start", "code"),
+    [
+        ("down", "Zotero is not reachable", Exit.ZOTERO),  # the read for the snapshot
+        ("interrupt", "Interrupted.", Exit.ERROR),
+        ("bug", "Internal error: RuntimeError: boom.", Exit.ERROR),
+    ],
+)
+def test_stop_after_writes_counts_written(
+    env: Env, monkeypatch: pytest.MonkeyPatch, stop: str, start: str, code: Exit
+) -> None:
+    from zotpair.apply import Applier
+
+    first_sync(env)
+    env.zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
+    original = Applier.run
+
+    def run_then_stop(self: Applier) -> int:
+        written = original(self)
+        if stop == "down":
+            env.zot.down = True
+        elif stop == "interrupt":
+            raise KeyboardInterrupt
+        else:
+            raise RuntimeError("boom")
+        return written
+
+    monkeypatch.setattr(Applier, "run", run_then_stop)
+    assert env.sync() == code
+    message = env.output[-1].removeprefix("Error: ")
+    assert message.startswith(start)
+    if stop == "down":
+        assert message.endswith(
+            "1 objects were written before the error; state.json records them, "
+            "and the next run goes on from there."
+        )
+    else:
+        assert "1 objects were written before the run stopped. Log: " in message
+    monkeypatch.setattr(Applier, "run", original)
+    env.zot.down = False
+    first_sync(env)  # the next run completes the sync
+    assert len(env.zot.top_items(GROUP)) == 1
 
 
 def test_local_api_disabled_message(env: Env) -> None:

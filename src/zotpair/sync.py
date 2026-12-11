@@ -256,12 +256,14 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
         except ZotpairError as exc:
             _record_failure(log, state, state_path, execute, str(exc), int(exc.exit_code))
             raise
-        except KeyboardInterrupt:
-            message = f"Interrupted. Log: {log.path}"
+        # The notes of the exception hold the count of written objects (see `_run`).
+        except KeyboardInterrupt as exc:
+            message = " ".join(["Interrupted.", *getattr(exc, "__notes__", []), f"Log: {log.path}"])
             _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
             raise InternalError(message) from None
         except Exception as exc:
-            message = f"Internal error: {type(exc).__name__}: {exc}. Log: {log.path}"
+            cause = f"Internal error: {type(exc).__name__}: {exc}."
+            message = " ".join([cause, *getattr(exc, "__notes__", []), f"Log: {log.path}"])
             _record_failure(log, state, state_path, execute, message, int(Exit.ERROR))
             raise InternalError(message) from exc
         finally:
@@ -391,36 +393,40 @@ def _run(
     )
     try:
         written = applier.run()
+        for conflict, choice in plan.applied:
+            log.event("choice", fingerprint=conflict.fingerprint, type=conflict.type, choice=choice)
+        after = read_trees(api, pair, state)
+        state.snapshot = build_snapshot(pair.cfg, state, trees, after, applier.written_keys)
+        done_file = None
+        if state.session is not None:
+            if state.session.conflicts_file:
+                done_file = pair.folder / state.session.conflicts_file
+            state.session = None
+        # Plan warnings (owner decision R2-50) show in `status`, but exit 0: nothing is left to do.
+        warnings = len(plan.warnings)
+        result = "warnings" if warnings else "ok"
+        state.last_run = {"time": iso(), "result": result, "written": written}
+        if warnings:
+            state.last_run["warnings"] = warnings
+        state.save(state_path)
+        if done_file is not None:  # only after the save: state.json never names a missing file
+            done_file.unlink(missing_ok=True)
+        log.event("run_end", result=result, written=written, warnings=warnings, exit=int(Exit.OK))
+        counted = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
+        console.say(f"Done: {written} objects written{counted}.")
+        return Exit.OK
     except ZotpairError as exc:
         if not applier.written:
             raise
         raise type(exc)(
             f"{exc} {applier.written} objects were written before the error; "
-            "state.json records them.",
+            "state.json records them, and the next run goes on from there.",
             exc.exit_code,
         ) from exc
-    for conflict, choice in plan.applied:
-        log.event("choice", fingerprint=conflict.fingerprint, type=conflict.type, choice=choice)
-    after = read_trees(api, pair, state)
-    state.snapshot = build_snapshot(pair.cfg, state, trees, after, applier.written_keys)
-    done_file = None
-    if state.session is not None:
-        if state.session.conflicts_file:
-            done_file = pair.folder / state.session.conflicts_file
-        state.session = None
-    # Plan warnings (owner decision R2-50) show in `status`, but exit 0: nothing is left to do.
-    warnings = len(plan.warnings)
-    result = "warnings" if warnings else "ok"
-    state.last_run = {"time": iso(), "result": result, "written": written}
-    if warnings:
-        state.last_run["warnings"] = warnings
-    state.save(state_path)
-    if done_file is not None:  # only after the save: state.json never names a missing file
-        done_file.unlink(missing_ok=True)
-    log.event("run_end", result=result, written=written, warnings=warnings, exit=int(Exit.OK))
-    counted = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
-    console.say(f"Done: {written} objects written{counted}.")
-    return Exit.OK
+    except BaseException as exc:  # an interrupt or a bug: _sync_once puts the note in its message
+        if applier.written:
+            exc.add_note(f"{applier.written} objects were written before the run stopped.")
+        raise
 
 
 def run_sync(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
