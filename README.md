@@ -145,8 +145,21 @@ folder mirroring, tag and note prefixes, metadata policy
 | 1    | Error: config, write guard, unexpected Zotero response, internal error, or Ctrl-C (also at a prompt).    |
 | 2    | Conflicts: a choice is open, or the plan has conflicts (dry run: no file).                               |
 | 3    | Another run holds the lock.                                                                              |
-| 4    | Zotero not reachable, no key and no terminal, key refused or rejected twice, or another Zotero database. |
+| 4    | Zotero or the local key stopped the run: see the causes below.                                           |
 | 5    | Personal collection or group missing.                                                                    |
+
+Exit code 4 has these causes:
+
+- Zotero is not reachable, its local API is turned off, it answers the first request with an error,
+  or it is older than Zotero 10.
+- Zotero has another database than the one that `state.json` was made with.
+- The answer to a write was lost, so Zotero may have applied it: run the sync again.
+- No key is stored, and the run has no terminal to ask Zotero for one.
+- The authorization was denied, "Allow" was clicked instead of "Always Allow", or Zotero gave no key.
+- Too many authorization requests in a short time: wait, then run again.
+- Zotero rejected the stored key, and then the new key of the same run.
+- The OS keyring is locked, or it refused to read, store or delete the key.
+- `ZOTPAIR_KEY_STORE` has a value other than `keyring` or `file`.
 
 ## Scheduling
 
