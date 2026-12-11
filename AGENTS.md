@@ -38,6 +38,9 @@ through the local API of Zotero 10.
 - A change of sync behaviour needs a test in `tests/`, against `tests/fake_zotero.py`.
 - Never write to a real Zotero library from a test or an agent session.
   A dry run (`zotpair sync`, without `--execute`) is read-only and is safe.
+  One exception: the tests in `tests/integration/` write to a test group.
+  An agent may run `pytest -m integration` only when the owner asks,
+  and only on the test group named in `ZOTPAIR_IT_GROUP`; never against a library in real use.
 - zotpair sends requests to `localhost` only.
   Do not add another host.
 - Never print or log the local key.

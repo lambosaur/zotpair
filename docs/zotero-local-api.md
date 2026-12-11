@@ -40,6 +40,8 @@ The upload facts stay here as facts about the local API.
 
 `tests/integration/test_real_zotero.py` checks each point that a test names below, on a test group:
 `ZOTPAIR_IT_GROUP=<id> pixi run pytest -m integration`.
+It writes to that group: use a test group that holds nothing you need, never a library in real use.
+An agent runs it only when the owner asks (`AGENTS.md`).
 Run it before the first real sync, then tick the points that pass.
 
 - [x] Multi-object `POST` with `key` and `version` patches objects

@@ -42,6 +42,9 @@ If a formatter stops a commit, run `git add` and repeat the commit.
 - `tests/test_acceptance.py` holds one test for each acceptance case of the specification.
 - `tests/integration/` checks the open points of the local API against a real Zotero 10.
   These tests run only on request: `ZOTPAIR_IT_GROUP=<test group id> pixi run pytest -m integration`.
+  They write to the group named in `ZOTPAIR_IT_GROUP`: use a test group that holds nothing you need,
+  never a library in real use.
+  An agent runs them only when the owner asks (`AGENTS.md`).
   See `tests/integration/README.md`.
 - To try a whole sync by hand, use a test group, a test collection, and a separate `ZOTPAIR_HOME`,
   so that the test pair does not mix with your real pairs:
