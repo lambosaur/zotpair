@@ -53,6 +53,16 @@ def test_read_500_is_api_error() -> None:
         api_with(answer(500)).get_json(f"{PERSONAL}/collections")
 
 
+def lost(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadError("Connection lost", request=request)
+
+
+def test_read_lost_after_connect_is_unavailable() -> None:
+    # A read changes nothing: a lost answer to a GET is not a lost write.
+    with pytest.raises(ZoteroUnavailable, match="not reachable"):
+        api_with(lost).get_json(f"{PERSONAL}/collections")
+
+
 def test_missing_group_exits_5(env: Env) -> None:
     env.configure("id: 111", "id: 999")
     assert env.sync(execute=False) == Exit.MISSING

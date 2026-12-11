@@ -79,14 +79,9 @@ class LocalApi:
         headers = {"Zotero-API-Version": "3", **kwargs.pop("headers", {})}
         try:
             response = self.client.request(method, path, headers=headers, **kwargs)
-        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-            raise ZoteroUnavailable(
-                f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
-                "Start the Zotero app, and check Settings > Advanced > "
-                '"Allow other applications on this computer to communicate with Zotero".'
-            ) from exc
         except httpx.TransportError as exc:
-            if method != "GET":
+            connected = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
+            if method != "GET" and connected:
                 raise WriteOutcomeUnknown(
                     f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
                     "Zotero may have applied it. Run the sync again: zotpair finds the items "
@@ -122,7 +117,7 @@ class LocalApi:
             )
         self.server_id = str(server_id)
         self.versions = {
-            "zotero": response.headers.get("X-Zotero-Version", "unknown"),
+            "zotero": version,
             "schema": response.headers.get("Zotero-Schema-Version", "unknown"),
         }
         return self.server_id
