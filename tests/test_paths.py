@@ -153,6 +153,15 @@ def test_two_personal_items_one_doi_warns(env: Env) -> None:
     assert any("same identifier" in line for line in env.output)
 
 
+@pytest.mark.parametrize("url", ["http://example.org:port/a", "http://[bad/a"])
+def test_malformed_url_warns_with_the_item_key(env: Env, url: str) -> None:
+    p = env.zot.add_item(PERSONAL, [env.root], **article("Alpha", url=url))
+    first_sync(env)
+    assert any(
+        line.startswith(f'Warning: Personal item {p} "Alpha"') and url in line for line in env.output
+    ), env.output
+
+
 def test_item_in_tree_and_review_stays_in_tree(env: Env) -> None:
     zot = env.zot
     preview = zot.add_collection(PERSONAL, "00_removed_in_group", env.root)

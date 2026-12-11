@@ -89,6 +89,8 @@ The user-facing rules are in `README.md`.
   The first kind that both items have decides.
 - A different DOI, ISBN, arXiv ID or PMID means two documents.
   A different URL does not stop the comparison: the same paper has many URLs.
+- A URL that cannot be parsed (a bad port, a bad IPv6 host) is not used,
+  and the plan warns with the key of the unmatched item.
 - A book section (`bookSection`) is compared without its ISBN: it holds the ISBN of its book,
   which every chapter shares.
   DOI, URL or the title check decide, so two chapters with different titles,

@@ -1398,6 +1398,16 @@ class Planner:
             }
             for side in SIDES
         }
+        for side in SIDES:
+            for key, ids in free[side].items():
+                item = trees[side].items[key]
+                url = str(item.data.get("url") or "")
+                if "://" in url and ids.url is None:  # urlsplit refused it (port, IPv6 host)
+                    self.plan.warnings.append(
+                        f'{side.capitalize()} item {key} "{item.title}": the URL {url!r} '
+                        "is not valid, so zotpair does not match the item by it. "
+                        "Correct the URL in Zotero."
+                    )
         known_p = {
             m.personal: Identifiers.of(trees["personal"].items[m.personal].data)
             for m in self.plan.items
