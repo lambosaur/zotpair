@@ -1,24 +1,10 @@
-"""YAML reading with only `true` and `false` as booleans, and block-style writing."""
+"""YAML reading, and block-style writing with one-line maps and lists."""
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import yaml
-
-
-class StrictLoader(yaml.SafeLoader):
-    """YAML loader where only `true` and `false` are booleans (no yes, no, on, off)."""
-
-
-StrictLoader.yaml_implicit_resolvers = {
-    key: [(tag, rx) for tag, rx in resolvers if tag != "tag:yaml.org,2002:bool"]
-    for key, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-StrictLoader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|false)$"), list("tf")
-)
 
 
 class FlowMap(dict[str, Any]):
@@ -49,7 +35,7 @@ _Dumper.add_representer(FlowList, _flow_list)
 
 def load(text: str) -> Any:  # noqa: ANN401 - YAML can hold any value
     """Parse YAML text."""
-    return yaml.load(text, Loader=StrictLoader)  # noqa: S506 - StrictLoader is a SafeLoader
+    return yaml.safe_load(text)
 
 
 def dump(data: object) -> str:
