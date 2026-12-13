@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import click
 import httpx
 import pytest
 
@@ -514,3 +515,22 @@ def test_status_session_without_a_file_name(env: Env) -> None:
     lines: list[str] = []
     status("test", Console(say=lines.append))
     assert any("Conflicts file: none" in line for line in lines), lines
+
+
+@pytest.mark.parametrize(
+    ("line", "code"),
+    [
+        ("Warning: old logs", "\x1b[33m"),  # yellow
+        ("Error: no pair", "\x1b[31m"),  # red
+        ("Note: dropped", "\x1b[36m"),  # cyan
+        ("Done: 3 objects written.", "\x1b[32m"),  # green
+        ("Plan: 2 writes.", "\x1b[1m"),  # bold
+    ],
+)
+def test_style_colors_lines_by_prefix(line: str, code: str) -> None:
+    styled = cli.style(line)
+    assert styled.startswith(code) and click.unstyle(styled) == line
+
+
+def test_style_leaves_other_lines_alone() -> None:
+    assert cli.style("  group     create item from A") == "  group     create item from A"

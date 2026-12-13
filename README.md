@@ -37,19 +37,17 @@ Install zotpair as a tool: it gets its own environment, and the `zotpair` comman
 With [uv](https://docs.astral.sh/uv/) (recommended):
 
 ```sh
-uv tool install git+https://github.com/lambosaur/zotpair.git@feat/v1
+uv tool install git+https://github.com/lambosaur/zotpair.git@v0.1.0
 ```
 
 Or with [pipx](https://pipx.pypa.io/):
 
 ```sh
-pipx install git+https://github.com/lambosaur/zotpair.git@feat/v1
+pipx install git+https://github.com/lambosaur/zotpair.git@v0.1.0
 ```
 
-There is no release tag yet: `feat/v1` is the branch to install.
-Once `v0.1.0` exists, install that tag instead.
 Both put the command in `~/.local/bin`.
-To update, install again with `--force`; to remove,
+To update, install the new tag with `--force`; to remove,
 run `uv tool uninstall zotpair` or `pipx uninstall zotpair`.
 Once zotpair is on PyPI, `uv tool install zotpair` will be enough.
 
