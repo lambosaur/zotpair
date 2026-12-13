@@ -34,16 +34,17 @@ Each log records the Zotero version and the schema version of the run.
 ## Installation
 
 Install zotpair as a tool: it gets its own environment, and the `zotpair` command goes on your `PATH`.
+Replace `vX.Y.Z` with the latest tag listed at <https://github.com/lambosaur/zotpair/tags>.
 With [uv](https://docs.astral.sh/uv/) (recommended):
 
 ```sh
-uv tool install git+https://github.com/lambosaur/zotpair.git@v0.1.0
+uv tool install git+https://github.com/lambosaur/zotpair.git@vX.Y.Z
 ```
 
 Or with [pipx](https://pipx.pypa.io/):
 
 ```sh
-pipx install git+https://github.com/lambosaur/zotpair.git@v0.1.0
+pipx install git+https://github.com/lambosaur/zotpair.git@vX.Y.Z
 ```
 
 Both put the command in `~/.local/bin`.
