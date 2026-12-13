@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
-from zotpair.errors import ApiError, PreconditionFailed, UnresolvedRef, WriteGuardError
+from zotpair.errors import ApiError, UnresolvedRef, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import (
@@ -200,7 +200,7 @@ class Applier:
         )
         prefix = self.libs[side].prefix
         if info.get("code") == 412:
-            raise PreconditionFailed(
+            raise ApiError(
                 f"{kind} {label} in {prefix} changed in Zotero after zotpair read it. "
                 f"{written} Run the sync again."
             )

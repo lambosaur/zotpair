@@ -18,8 +18,6 @@ from zotpair.errors import (
     ApiError,
     AuthorizationError,
     KeyRejected,
-    PreconditionFailed,
-    WriteOutcomeUnknown,
     ZoteroUnavailable,
 )
 
@@ -82,7 +80,7 @@ class LocalApi:
         except httpx.TransportError as exc:
             connected = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
             if method != "GET" and connected:
-                raise WriteOutcomeUnknown(
+                raise ZoteroUnavailable(
                     f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
                     "Zotero may have applied it. Run the sync again: zotpair finds the items "
                     "and notes it created."
@@ -247,7 +245,7 @@ class LocalApi:
                 "zotpair deletes the key and asks Zotero for a new one."
             )
         if response.status_code == 412:
-            raise PreconditionFailed(
+            raise ApiError(
                 f"{what}: the object changed in Zotero after zotpair read it. "
                 "Nothing more was written. Run the sync again."
             )

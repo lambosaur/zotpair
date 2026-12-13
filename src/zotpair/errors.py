@@ -43,10 +43,6 @@ class UnresolvedRef(ApiError):
     """A folder or item of the other side has no counterpart yet."""
 
 
-class PreconditionFailed(ApiError):
-    """An object changed between the read and the write (HTTP 412)."""
-
-
 class KeyRejected(ZotpairError):
     """Zotero rejected the stored local key (HTTP 401)."""
 
@@ -57,10 +53,6 @@ class ZoteroUnavailable(ZotpairError):
     """Zotero is not reachable, or it is the wrong database or version."""
 
     exit_code = Exit.ZOTERO
-
-
-class WriteOutcomeUnknown(ZoteroUnavailable):
-    """The answer to a write was lost: Zotero may have applied it."""
 
 
 class AuthorizationError(ZotpairError):

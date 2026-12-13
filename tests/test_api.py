@@ -11,7 +11,7 @@ import pytest
 
 from tests.conftest import PERSONAL, Env
 from zotpair.api import BASE_URL, Library, LocalApi
-from zotpair.errors import ApiError, Exit, PreconditionFailed, ZoteroUnavailable
+from zotpair.errors import ApiError, Exit, ZoteroUnavailable
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -27,7 +27,7 @@ def answer(status: int, **body: object) -> Handler:
 
 
 def test_412_on_request() -> None:
-    with pytest.raises(PreconditionFailed):
+    with pytest.raises(ApiError, match="changed in Zotero"):
         api_with(answer(412)).post_objects(Library.personal(), "items", [{"key": "A"}])
 
 
