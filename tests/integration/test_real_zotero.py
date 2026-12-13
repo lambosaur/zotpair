@@ -39,7 +39,8 @@ class Real:
         return key
 
     def get(self, key: str) -> dict[str, Any]:
-        found: dict[str, Any] = self.api.get_json(f"{self.group.prefix}/items/{key}")
+        response = self.api.client.get(f"{self.group.prefix}/items/{key}")
+        found: dict[str, Any] = response.json()
         data: dict[str, Any] = found["data"]
         return data
 

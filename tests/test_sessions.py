@@ -60,7 +60,7 @@ def test_failed_error_event_still_records_last_run(env: Env, monkeypatch: pytest
 
     original = logs.RunLog.event
 
-    def no_error_event(self: logs.RunLog, event: str, **fields: object) -> None:
+    def no_error_event(self: logs.RunLog, event: logs.Event, **fields: object) -> None:
         if event == "error":
             raise OSError("disk full")
         original(self, event, **fields)

@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from zotpair.paths import FILE_MODE, ensure_dir, iso
 
-EVENTS = ("run_start", "plan", "write", "conflict", "choice", "warning", "error", "run_end")
+Event = Literal["run_start", "plan", "write", "conflict", "choice", "warning", "error", "run_end"]
 
 
 class RunLog:
@@ -20,10 +20,8 @@ class RunLog:
         self.session = session
         self.run = run
 
-    def event(self, event: str, **fields: Any) -> None:  # noqa: ANN401 - JSON values
+    def event(self, event: Event, **fields: Any) -> None:  # noqa: ANN401 - JSON values
         """Append one event."""
-        if event not in EVENTS:
-            raise ValueError(f"unknown log event {event!r}")
         record = {"time": iso(), "session": self.session, "run": self.run, "event": event, **fields}
         ensure_dir(self.path.parent)
         fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, FILE_MODE)

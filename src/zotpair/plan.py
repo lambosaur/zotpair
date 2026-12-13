@@ -84,7 +84,7 @@ class CreateItem(Action):
 
 @dataclass(kw_only=True)
 class UpdateItem(Action):
-    """Update metadata, folders, prefixed tags of an item, or restore it (phases 3 to 5)."""
+    """Update metadata, folders, prefixed tags of an item, or restore it (phase 3)."""
 
     key: str
     version: int

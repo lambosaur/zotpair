@@ -57,7 +57,7 @@ class WriteResult:
     library_version: int | None = None
 
 
-def write_token() -> str:
+def _write_token() -> str:
     """Return a new `Zotero-Write-Token`: 32 hexadecimal characters."""
     return uuid.uuid4().hex
 
@@ -121,9 +121,9 @@ class LocalApi:
         }
         return self.server_id
 
-    def get_json(self, path: str, params: dict[str, str] | None = None) -> Any:  # noqa: ANN401
-        """GET a JSON resource, and follow `Link: rel="next"` if the response has one."""
-        results: list[Any] = []
+    def get_json(self, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        """GET a list resource, and follow `Link: rel="next"` if the response has one."""
+        results: list[dict[str, Any]] = []
         url: str | None = path
         query: dict[str, str] | None = params
         while url is not None:
@@ -139,7 +139,7 @@ class LocalApi:
                 )
             data = response.json()
             if not isinstance(data, list):
-                return data
+                raise ApiError(f"GET {path} returned an object, not a list.")
             results.extend(data)
             url = response.links.get("next", {}).get("url")
             query = None
@@ -149,8 +149,7 @@ class LocalApi:
 
     def groups(self) -> list[dict[str, Any]]:
         """Return the groups of the user."""
-        result: list[dict[str, Any]] = self.get_json("users/0/groups")
-        return result
+        return self.get_json("users/0/groups")
 
     def item_types(self) -> set[str]:
         """Return the item types that this Zotero knows."""
@@ -158,20 +157,15 @@ class LocalApi:
 
     def collections(self, lib: Library) -> list[dict[str, Any]]:
         """Return all collections of a library."""
-        result: list[dict[str, Any]] = self.get_json(f"{lib.prefix}/collections")
-        return result
+        return self.get_json(f"{lib.prefix}/collections")
 
     def collection_items(self, lib: Library, key: str) -> list[dict[str, Any]]:
         """Return the items of one collection, with child items and trashed items."""
-        result: list[dict[str, Any]] = self.get_json(
-            f"{lib.prefix}/collections/{key}/items", {"includeTrashed": "1"}
-        )
-        return result
+        return self.get_json(f"{lib.prefix}/collections/{key}/items", {"includeTrashed": "1"})
 
     def library_items(self, lib: Library) -> list[dict[str, Any]]:
         """Return all items of a library, with child items and trashed items."""
-        result: list[dict[str, Any]] = self.get_json(f"{lib.prefix}/items", {"includeTrashed": "1"})
-        return result
+        return self.get_json(f"{lib.prefix}/items", {"includeTrashed": "1"})
 
     def items_by_key(self, lib: Library, keys: list[str]) -> list[dict[str, Any]]:
         """Return the items with these keys, trashed ones included. Missing keys are left out.
@@ -201,10 +195,7 @@ class LocalApi:
 
     def children(self, lib: Library, key: str) -> list[dict[str, Any]]:
         """Return the child items (notes, attachments) of an item, trashed ones included."""
-        result: list[dict[str, Any]] = self.get_json(
-            f"{lib.prefix}/items/{key}/children", {"includeTrashed": "1"}
-        )
-        return result
+        return self.get_json(f"{lib.prefix}/items/{key}/children", {"includeTrashed": "1"})
 
     # ---- authorization ----
 
@@ -254,9 +245,11 @@ class LocalApi:
             raise ApiError(f"{what} returned HTTP {response.status_code}: {response.text[:300]}")
 
     def post_objects(
-        self, lib: Library, kind: str, objects: list[dict[str, Any]], token: str | None = None
+        self, lib: Library, kind: str, objects: list[dict[str, Any]], create: bool = False
     ) -> WriteResult:
         """Create or update up to 50 items or collections. Updates carry `key` and `version`.
+
+        A create carries a fresh `Zotero-Write-Token`, so Zotero applies it once.
 
         Zotero writes the valid objects of a batch and reports the others in `failed`:
         the caller records the successful ones before it stops on a failure.
@@ -266,8 +259,8 @@ class LocalApi:
         if len(objects) > BATCH:
             raise ValueError("too many objects in one write")
         headers = self._write_headers()
-        if token is not None:
-            headers["Zotero-Write-Token"] = token
+        if create:
+            headers["Zotero-Write-Token"] = _write_token()
         response = self._send("POST", f"{lib.prefix}/{kind}", json=objects, headers=headers)
         self._check_write(response, f"Write of {len(objects)} {kind} in {lib.prefix}")
         body = response.json()

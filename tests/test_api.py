@@ -91,7 +91,7 @@ def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
 
     class Stub(LocalApi):
         def post_objects(
-            self, lib: Library, kind: str, objects: list[dict[str, Any]], token: str | None = None
+            self, lib: Library, kind: str, objects: list[dict[str, Any]], create: bool = False
         ) -> WriteResult:
             return WriteResult(successful={0: {"key": "AAAAAAAA"}}, unchanged={1: "BBBBBBBB"})
 

@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
-from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
+from zotpair.api import BATCH, Library, LocalApi, WriteResult
 from zotpair.errors import ApiError, UnresolvedRef, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
@@ -160,7 +160,7 @@ class Applier:
     ) -> WriteResult:
         lib = self.libs[side]
         self.guard.library(side, lib)
-        result = self.api.post_objects(lib, kind, objects, write_token() if create else None)
+        result = self.api.post_objects(lib, kind, objects, create=create)
         self.written += len(result.successful)
         return result
 
@@ -219,7 +219,7 @@ class Applier:
         self.state.notes = self.plan.notes
         self.state.pending_creates = []  # the planner recovered or re-planned every entry
         self.save()
-        actions = self.plan.ordered()
+        actions = self.plan.actions  # the calls below give the write order
 
         def of(kind: type[A]) -> list[A]:
             return [a for a in actions if isinstance(a, kind)]

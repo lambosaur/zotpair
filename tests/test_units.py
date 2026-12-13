@@ -151,8 +151,6 @@ def test_logs_prune_keeps_open_session(tmp_path: Path) -> None:
         "2026-01-05T000000",
     ]
     assert len(removed) == 2
-    with pytest.raises(ValueError, match="unknown"):
-        logs.RunLog(tmp_path, "x", 1).event("nope")
 
 
 def test_state_round_trip(tmp_path: Path) -> None:
