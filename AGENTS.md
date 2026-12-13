@@ -33,16 +33,15 @@ through the local API of Zotero 10.
   If a hook fails, fix the cause.
 - Run `pixi run check` before you say that a change is complete.
 - Every function has type annotations (mypy strict).
-  Every public function has a docstring
-  (Google style; ruff checks it), and so does each private function that takes a sync decision.
+  Every public function has a docstring (Google style; ruff checks it).
 - A change of sync behaviour needs a test in `tests/`, against `tests/fake_zotero.py`.
 - Never write to a real Zotero library from a test or an agent session.
-  A dry run (`zotpair sync`, without `--execute`) is read-only and is safe.
+  A dry run (`zotpair sync`, without `--execute`) writes nothing to Zotero;
+  it writes the lock and the log of the pair, and may prune old logs.
   One exception: the tests in `tests/integration/` write to a test group.
   An agent may run `pytest -m integration` only when the owner asks,
   and only on the test group named in `ZOTPAIR_IT_GROUP`; never against a library in real use.
 - zotpair sends requests to `localhost` only.
   Do not add another host.
 - Never print or log the local key.
-- The specification file in the repository root is personal and untracked.
-  Do not add it to git.
+- The specification file in the repository root is personal; `.gitignore` excludes it.

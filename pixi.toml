@@ -12,7 +12,7 @@ httpx = ">=0.27"
 keyring = ">=25"
 pyyaml = ">=6"
 
-# Tools that change file content, and the editor servers, are pinned exactly.
+# Tools that change file content, the editor servers, and actionlint are pinned exactly.
 pre-commit-hooks = "==6.0.0"
 rumdl = "==0.3.2"
 ruff = "==0.17.4"
