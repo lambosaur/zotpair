@@ -51,30 +51,26 @@ HEADER = """\
 """
 
 
-@dataclass
-class Entry:
-    """One conflict of the file, with its choice (None while open)."""
-
-    id: int
-    conflict: Conflict
-    choice: str | None = None
+Row = tuple[
+    ConflictRecord, Conflict, str | None
+]  # the record of state.json, the conflict, the choice
 
 
-def write(path: Path, pair: str, session: str, entries: list[Entry]) -> None:
-    """Write a conflicts file: the header as text, the entries as YAML."""
+def write(path: Path, pair: str, session: str, rows: list[Row]) -> None:
+    """Write a conflicts file: the header as text, one entry per row as YAML."""
     body = {
         "session": session,
         "created": iso().replace(":", ""),
         "conflicts": [
             {
-                "id": e.id,
-                "type": e.conflict.type,
-                "personal": yamlio.FlowMap(e.conflict.personal),
-                "group": yamlio.FlowMap(e.conflict.group),
-                "options": yamlio.FlowList(e.conflict.options),
-                "choice": e.choice,
+                "id": record.id,
+                "type": record.type,
+                "personal": yamlio.FlowMap(conflict.personal),
+                "group": yamlio.FlowMap(conflict.group),
+                "options": yamlio.FlowList(record.options),
+                "choice": choice,
             }
-            for e in entries
+            for record, conflict, choice in rows
         ],
     }
     write_private(path, HEADER.format(pair=pair, session=session) + yamlio.dump(body))
