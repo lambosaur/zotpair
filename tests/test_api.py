@@ -112,3 +112,9 @@ def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
     )
     applier._post("personal", "items", [{"key": "AAAAAAAA"}, {"key": "BBBBBBBB"}], create=False)
     assert applier.written == 1
+    failed = WriteResult(
+        successful={0: {"key": "A"}}, unchanged={1: "B"}, failed={2: {"code": 400, "message": "bad"}}
+    )
+    objects = [{"key": "A"}, {"key": "B"}, {"key": "C"}]
+    with pytest.raises(ApiError, match="Zotero wrote 1 of 3 objects"):
+        applier._raise_failed("personal", "items", objects, failed)

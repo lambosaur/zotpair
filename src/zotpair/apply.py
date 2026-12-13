@@ -194,7 +194,7 @@ class Applier:
         index, info = min(result.failed.items())
         obj = objects[index]
         label = obj.get("key") or obj.get("title") or obj.get("name") or index
-        done = len(result.successful) + len(result.unchanged)
+        done = len(result.successful)
         written = (
             f"Zotero wrote {done} of {len(objects)} objects of this batch; zotpair recorded them."
         )
@@ -501,11 +501,12 @@ class Applier:
                 raise ApiError(f'Refusing to delete the root or review folder "{action.path}".')
             self.guard.library(action.side, self.libs[action.side])
             version = self._version(action.side, action.key, action.version)
-            if self.api.delete_collection(self.libs[action.side], action.key, version):
-                self.written += 1
+            deleted = self.api.delete_collection(self.libs[action.side], action.key, version)
             self.written_keys[action.side].add(action.key)
             self.state.folders = [
                 p for p in self.state.folders if getattr(p, action.side) != action.key
             ]
-            self._logged(action.side, "delete_folder", folder=action.key, path=action.path)
+            if deleted:  # else the folder was already gone: nothing to count or log
+                self.written += 1
+                self._logged(action.side, "delete_folder", folder=action.key, path=action.path)
             self.save()

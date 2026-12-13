@@ -1176,10 +1176,16 @@ class Planner:
             options=("personal", "group"),
         )
         choice = self.decide(conflict)
-        if choice == "personal" and name in g.data:
-            self._write_field("group", g, name, pv)
-        elif choice == "group" and name in p.data:
-            self._write_field("personal", p, name, gv)
+        if choice == "personal":
+            if name in g.data:
+                self._write_field("group", g, name, pv)
+            else:
+                self._field_missing(p, g, name)
+        elif choice == "group":
+            if name in p.data:
+                self._write_field("personal", p, name, gv)
+            else:
+                self._field_missing(g, p, name)
 
     def sync_tags(self, p: Item, g: Item, bp: list[str] | None, bg: list[str] | None) -> None:
         """Add and remove prefixed tags on both sides (a three-way merge of sets)."""

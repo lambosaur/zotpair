@@ -351,3 +351,16 @@ def test_moved_note_whose_copy_changed_is_a_conflict(env: Env) -> None:
     first_sync(env)
     assert zot.lib(GROUP).items[copy]["deleted"]
     assert notes_of(env, GROUP, env.group_item(p2)) == ["<p>idea</p>"]
+
+
+def test_content_choice_without_the_field_warns(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    zot.lib(GROUP).items[g].pop("volume")  # the group copy became a type without this field
+    zot.edit(GROUP, g, itemType="book")
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    first_sync(env)
+    assert any("has no such field: not copied" in line for line in env.output), env.output

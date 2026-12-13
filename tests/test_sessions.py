@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from tests.conftest import GROUP, PAIR, PERSONAL, Env
+from tests.fake_zotero import FakeZotero
 from tests.test_acceptance import article, first_sync
 from tests.test_recovery import reject_once, title_only
 from zotpair import cli, engine, logs
@@ -483,3 +484,33 @@ def test_verbose_only_after_the_command(
         cli.main(["--verbose", "sync", PAIR])
     assert stop.value.code == Exit.ERROR
     assert "No such option '--verbose'" in capsys.readouterr().err
+
+
+def test_folder_already_gone_is_not_logged_as_deleted(env: Env) -> None:
+    zot = env.zot
+    sub = zot.add_collection(PERSONAL, "sub", env.folders["models"])
+    first_sync(env)
+    gsub = zot.collection_by_name(GROUP, "sub")
+    zot.lib(PERSONAL).collections.pop(sub)
+
+    def gone(z: FakeZotero, _n: int) -> None:  # the group folder vanishes before the delete
+        z.lib(GROUP).collections.pop(gsub, None)
+
+    zot.before_write = gone
+    first_sync(env)
+    assert [e for e in events(env, "write") if e["action"] == "delete_folder"] == []
+    assert all(pair.group != gsub for pair in env.state().folders)
+
+
+def test_status_session_without_a_file_name(env: Env) -> None:
+    from zotpair.commands import status
+    from zotpair.sync import Console
+
+    identity_conflict(env)
+    state = env.state()
+    assert state.session is not None
+    state.session.conflicts_file = None
+    state.save(env.pair_dir / "state.json")
+    lines: list[str] = []
+    status("test", Console(say=lines.append))
+    assert any("Conflicts file: none" in line for line in lines), lines

@@ -62,16 +62,19 @@ def status(name: str, console: Console) -> Exit:
     if session is None:
         say("Session: none open.")
     else:
-        path = folder / (session.conflicts_file or "")
-        detail = "file missing"
-        if session.conflicts_file and path.is_file():
-            try:
-                open_count = len(conflicts.read(path, session).open_entries)
-                total = len(session.conflicts)
-                detail = f"{open_count} open choices of {total}"
-            except ConfigError as exc:
-                detail = f"cannot read: {exc}"
-        say(f"Session: {session.id} open, run {session.runs}. Conflicts file: {path} ({detail}).")
+        where = "none"
+        if session.conflicts_file:
+            path = folder / session.conflicts_file
+            detail = "file missing"
+            if path.is_file():
+                try:
+                    open_count = len(conflicts.read(path, session).open_entries)
+                    total = len(session.conflicts)
+                    detail = f"{open_count} open choices of {total}"
+                except ConfigError as exc:
+                    detail = f"cannot read: {exc}"
+            where = f"{path} ({detail})"
+        say(f"Session: {session.id} open, run {session.runs}. Conflicts file: {where}.")
     if state.last_run:
         details = ", ".join(
             f"{k}: {v}" for k, v in state.last_run.items() if k not in {"time", "result"}
