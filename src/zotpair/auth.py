@@ -116,16 +116,19 @@ class KeyStore:
             keys.pop(self.server_id, None)
             self._write_file(keys)
             return
+        message = (
+            "The rejected key could not be removed from the OS keyring ({exc}). "
+            f'Remove the entry service "{SERVICE}", user "{self.server_id}" by hand, then run again.'
+        )
         try:
             keyring.delete_password(SERVICE, self.server_id)
-        except keyring.errors.PasswordDeleteError:
-            return
+        except keyring.errors.PasswordDeleteError as exc:
+            # Some backends (macOS) raise this for a refusal too, not only for a missing key.
+            if self.get() is None:
+                return
+            raise AuthorizationError(message.format(exc=exc)) from exc
         except keyring.errors.KeyringError as exc:
-            raise AuthorizationError(
-                f"The rejected key could not be removed from the OS keyring ({exc}). "
-                f'Remove the entry service "{SERVICE}", user "{self.server_id}" by hand, '
-                "then run again."
-            ) from exc
+            raise AuthorizationError(message.format(exc=exc)) from exc
 
     def location(self) -> str:
         """Describe where the key is stored."""
@@ -165,9 +168,11 @@ def authorize(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
-    pair: str,
+    command: str,
 ) -> str:
     """Run the authorization flow and store the key. Return the key; `api.key` stays unset.
+
+    `command` is what the user repeats in a terminal when this run has none.
 
     Raises:
         AuthorizationError: no terminal, the dialog was denied, or a one-write key was given.
@@ -176,8 +181,9 @@ def authorize(
         # The terminal run must store the key where this run reads it, else the user loops.
         env = f"{KEY_STORE_ENV}=file " if store.uses_file else ""
         raise AuthorizationError(
-            "No local key is stored, and this run has no terminal to ask for one. "
-            f"Run `{env}zotpair sync {pair} --execute` once in a terminal."
+            "zotpair needs a write key from Zotero, and Zotero asks for it with a dialog that "
+            f"this run cannot answer (no terminal). Open a terminal and run `{env}{command}` "
+            "there once; after that, scheduled runs work."
         )
     say(notice(store))
     wait()
@@ -202,12 +208,12 @@ def ensure_key(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
-    pair: str,
+    command: str,
 ) -> str:
     """Return the stored key, or run the authorization flow if there is none."""
     key = store.get()
     if key is None:
-        key = authorize(api, store, interactive, say, wait, pair)
+        key = authorize(api, store, interactive, say, wait, command)
     else:
         warning = store.file_warning()
         if warning:

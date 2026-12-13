@@ -371,7 +371,14 @@ def _run(
         return Exit.OK
 
     store = KeyStore(home(), server_id)
-    ensure_key(api, store, console.interactive, console.say, console.wait, pair.name)
+    ensure_key(
+        api,
+        store,
+        console.interactive,
+        console.say,
+        console.wait,
+        f"zotpair sync {pair.name} --execute",
+    )
     state.zotero_server_id = server_id
     guard = WriteGuard(pair.cfg, trees, plan.notes, plan.items)
     applier = Applier(

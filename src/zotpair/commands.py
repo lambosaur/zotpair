@@ -42,7 +42,7 @@ def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exi
     text = config.render(pkey, ppath, int(group["id"]), str(group["data"]["name"]))
     store = KeyStore(home(), server_id)
     if store.get() is None:  # first the key: if Zotero refuses, nothing is written
-        authorize(api, store, console.interactive, console.say, console.wait, name)
+        authorize(api, store, console.interactive, console.say, console.wait, f"zotpair init {name}")
         console.say("Key stored.")
     ensure_dir(folder)
     write_private(folder / "config.yaml", text)

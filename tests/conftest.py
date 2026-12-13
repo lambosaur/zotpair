@@ -112,6 +112,7 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
         super().__init__()  # type: ignore[no-untyped-call]
         self.store: dict[tuple[str, str], str] = {}
         self.fail: set[str] = set()
+        self.refuse_delete = False  # the macOS backend raises PasswordDeleteError for a refusal too
 
     def _check(self, operation: str) -> None:
         if operation in self.fail:
@@ -127,7 +128,7 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
 
     def delete_password(self, service: str, username: str) -> None:
         self._check("delete")
-        if (service, username) not in self.store:
+        if self.refuse_delete or (service, username) not in self.store:
             raise keyring.errors.PasswordDeleteError("no such password")
         del self.store[(service, username)]
 
