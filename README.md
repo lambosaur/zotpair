@@ -24,7 +24,7 @@ Zotero's own sync moves the changes to and from zotero.org.
 | Zotero desktop | Version 10 or later, running, with data sync on.                                          |
 | Local API      | Zotero > Settings > Advanced: "Allow other applications on this computer to communicate". |
 | Group          | It exists, and you can edit its items. Create it on zotero.org.                           |
-| System         | macOS or Linux, Python 3.11 or later. uv can install Python for you; pipx uses yours.     |
+| System         | macOS or Linux, Python 3.13 or later. uv can install Python for you; pipx uses yours.     |
 
 zotpair supports Zotero 10 and later, through version 3 of the local API.
 Its reads and writes were checked on Zotero 10.0.9 (macOS), on a test group

@@ -27,8 +27,7 @@ Fast checks and formatters run on each commit.
 The full check runs on each push, and in CI on Linux and macOS:
 
 ```sh
-pixi run check                 # hooks on all files, mypy, pytest (Python 3.11)
-pixi run -e py313 test         # tests on Python 3.13
+pixi run check                 # hooks on all files, mypy, pytest (Python 3.13)
 ```
 
 Do not use `--no-verify`.

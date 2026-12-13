@@ -44,10 +44,9 @@ A = TypeVar("A", bound=Action)
 # Keys that a field update must never carry: the applier sets them itself, after the guard checks.
 RESERVED = {"key", "version", "collections", "deleted", "parentItem", "tags", "relations", "itemType"}
 NOTE_FIELDS = {"note", "tags"}
-T = TypeVar("T")
 
 
-def _chunks(seq: Sequence[T], size: int = BATCH) -> list[Sequence[T]]:
+def _chunks[T](seq: Sequence[T], size: int = BATCH) -> list[Sequence[T]]:
     return [seq[i : i + size] for i in range(0, len(seq), size)]
 
 
