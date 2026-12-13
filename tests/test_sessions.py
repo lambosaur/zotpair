@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
@@ -464,3 +465,10 @@ def test_internal_error_traceback_in_log_and_with_verbose(
     assert err.splitlines()[-1].startswith("Error: Internal error: RuntimeError: boom.")
     logs_text = [f.read_text() for f in (env.pair_dir / "logs").glob("*.jsonl")]
     assert all(KEY not in text for text in [err, *logs_text])
+
+
+def test_snapshot_entry_keys(env: Env) -> None:
+    a = env.zot.add_item(PERSONAL, [env.root], title="Alpha", DOI="10.1/a")
+    assert env.sync() == Exit.OK, env.output
+    snap = json.loads((env.pair_dir / "state.json").read_text())["snapshot"]["personal"]["items"][a]
+    assert {"in_tree", "folders", "fields", "tags", "notes"} <= set(snap)

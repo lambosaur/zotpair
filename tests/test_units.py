@@ -274,3 +274,9 @@ def test_unreadable_files_are_config_errors(tmp_path: Path) -> None:
     session = Session(id="S", conflicts_file="conflicts.yaml")
     with pytest.raises(ConfigError, match="conflicts.yaml"):
         conflicts.read(folder, session)
+
+
+def test_render_parses_to_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(config.render("ABCDEFGH", "x", 5, "g"))
+    assert config.load(path) == config.Config(personal_collection="ABCDEFGH", group_id=5)
