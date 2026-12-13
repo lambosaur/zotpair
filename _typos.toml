@@ -6,6 +6,7 @@ extend-exclude = ["pixi.lock", "tests/data/", "docs/review/*/dishonest-code-audi
 
 [default.extend-identifiers]
 ba04f44 = "ba04f44" # a git commit hash, cited in docs/review
+f794afe = "f794afe" # a git commit hash, cited in docs/review
 
 [default.extend-words]
 informations = "informations" # verbatim pyright output, cited in docs/review
