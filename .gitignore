@@ -42,3 +42,6 @@ conflicts_*.yaml
 
 # Agent scratch space
 .superpowers/
+
+# Personal specification, not published
+zotpair — specification v1.md

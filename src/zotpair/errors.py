@@ -1,4 +1,4 @@
-"""Errors that stop a run, and the exit code of each (spec section 5.1)."""
+"""Errors that stop a run, and the exit code of each."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class ConfigError(ZotpairError):
 
 
 class WriteGuardError(ZotpairError):
-    """A write targets an object outside the pair (spec section 3.3)."""
+    """A write targets an object outside the pair."""
 
 
 class ApiError(ZotpairError):
@@ -40,11 +40,7 @@ class ApiError(ZotpairError):
 
 
 class UnresolvedRef(ApiError):
-    """A folder or item of the other side has no counterpart yet."""
-
-
-class PreconditionFailed(ApiError):
-    """An object changed between the read and the write (HTTP 412)."""
+    """A folder of the other side has no counterpart yet."""
 
 
 class KeyRejected(ZotpairError):
@@ -57,10 +53,6 @@ class ZoteroUnavailable(ZotpairError):
     """Zotero is not reachable, or it is the wrong database or version."""
 
     exit_code = Exit.ZOTERO
-
-
-class WriteOutcomeUnknown(ZoteroUnavailable):
-    """The answer to a write was lost: Zotero may have applied it."""
 
 
 class AuthorizationError(ZotpairError):

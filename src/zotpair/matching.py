@@ -1,4 +1,4 @@
-"""Matching of unmatched items by identifiers (spec section 6.3)."""
+"""Matching of unmatched items by identifiers."""
 
 from __future__ import annotations
 

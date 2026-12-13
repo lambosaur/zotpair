@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
 import pytest
 
-from tests.conftest import GROUP, PERSONAL, Env
+from tests.conftest import GROUP, PAIR, PERSONAL, Env
+from tests.fake_zotero import FakeZotero
 from tests.test_acceptance import article, first_sync
 from tests.test_recovery import reject_once, title_only
-from zotpair import engine, logs
+from zotpair import cli, engine, logs
+from zotpair.api import LocalApi
 from zotpair.errors import Exit
 from zotpair.state import State
 
@@ -58,7 +61,7 @@ def test_failed_error_event_still_records_last_run(env: Env, monkeypatch: pytest
 
     original = logs.RunLog.event
 
-    def no_error_event(self: logs.RunLog, event: str, **fields: object) -> None:
+    def no_error_event(self: logs.RunLog, event: logs.Event, **fields: object) -> None:
         if event == "error":
             raise OSError("disk full")
         original(self, event, **fields)
@@ -464,3 +467,50 @@ def test_internal_error_traceback_in_log_and_with_verbose(
     assert err.splitlines()[-1].startswith("Error: Internal error: RuntimeError: boom.")
     logs_text = [f.read_text() for f in (env.pair_dir / "logs").glob("*.jsonl")]
     assert all(KEY not in text for text in [err, *logs_text])
+
+
+def test_snapshot_entry_keys(env: Env) -> None:
+    a = env.zot.add_item(PERSONAL, [env.root], title="Alpha", DOI="10.1/a")
+    assert env.sync() == Exit.OK, env.output
+    snap = json.loads((env.pair_dir / "state.json").read_text())["snapshot"]["personal"]["items"][a]
+    assert set(snap) == {"in_tree", "folders", "fields", "tags", "notes"}
+
+
+def test_verbose_only_after_the_command(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "make_api", lambda: LocalApi(client=env.zot.client()))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--verbose", "sync", PAIR])
+    assert stop.value.code == Exit.ERROR
+    assert "No such option '--verbose'" in capsys.readouterr().err
+
+
+def test_folder_already_gone_is_not_logged_as_deleted(env: Env) -> None:
+    zot = env.zot
+    sub = zot.add_collection(PERSONAL, "sub", env.folders["models"])
+    first_sync(env)
+    gsub = zot.collection_by_name(GROUP, "sub")
+    zot.lib(PERSONAL).collections.pop(sub)
+
+    def gone(z: FakeZotero, _n: int) -> None:  # the group folder vanishes before the delete
+        z.lib(GROUP).collections.pop(gsub, None)
+
+    zot.before_write = gone
+    first_sync(env)
+    assert [e for e in events(env, "write") if e["action"] == "delete_folder"] == []
+    assert all(pair.group != gsub for pair in env.state().folders)
+
+
+def test_status_session_without_a_file_name(env: Env) -> None:
+    from zotpair.commands import status
+    from zotpair.sync import Console
+
+    identity_conflict(env)
+    state = env.state()
+    assert state.session is not None
+    state.session.conflicts_file = None
+    state.save(env.pair_dir / "state.json")
+    lines: list[str] = []
+    status("test", Console(say=lines.append))
+    assert any("Conflicts file: none" in line for line in lines), lines

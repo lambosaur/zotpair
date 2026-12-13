@@ -1,4 +1,4 @@
-"""The plan of a run: actions in the order of writes, conflicts, and match changes (spec 6.4)."""
+"""The plan of a run: actions in the order of writes, conflicts, and match changes."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ class CreateItem(Action):
 
 @dataclass(kw_only=True)
 class UpdateItem(Action):
-    """Update metadata, folders, prefixed tags of an item, or restore it (phases 3 to 5)."""
+    """Update metadata, folders, prefixed tags of an item, or restore it (phase 3)."""
 
     key: str
     version: int
@@ -187,7 +187,7 @@ class DeleteFolder(Action):
 
 @dataclass
 class Conflict:
-    """A change on both sides, or two items that are possibly the same document (spec 8.1)."""
+    """A change on both sides, or two items that are possibly the same document."""
 
     type: str
     fingerprint: str

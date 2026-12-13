@@ -1,4 +1,4 @@
-"""The `init` and `status` commands (spec section 5)."""
+"""The `init` and `status` commands."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from zotpair import config, conflicts
 from zotpair.api import Library, LocalApi
 from zotpair.auth import KeyStore, authorize
 from zotpair.errors import AuthorizationError, ConfigError, Exit, MissingError
-from zotpair.paths import ensure_dir, home, pair_dir, write_private
+from zotpair.paths import ensure_dir, home, pair_config, pair_dir, write_private
 from zotpair.state import State
 from zotpair.sync import Console
 from zotpair.tree import collection_paths
@@ -42,7 +42,7 @@ def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exi
     text = config.render(pkey, ppath, int(group["id"]), str(group["data"]["name"]))
     store = KeyStore(home(), server_id)
     if store.get() is None:  # first the key: if Zotero refuses, nothing is written
-        authorize(api, store, console.interactive, console.say, console.wait, name)
+        authorize(api, store, console.interactive, console.say, console.wait, f"zotpair init {name}")
         console.say("Key stored.")
     ensure_dir(folder)
     write_private(folder / "config.yaml", text)
@@ -54,11 +54,7 @@ def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exi
 
 def status(name: str, console: Console) -> Exit:
     """Print the state of a pair. Read files and the keyring; write nothing."""
-    folder = pair_dir(name)
-    if not (folder / "config.yaml").is_file():
-        raise ConfigError(
-            f'Pair "{name}" not found in {folder.parent}. Create it with `zotpair init {name}`.'
-        )
+    folder = pair_config(name).parent
     state = State.load(folder / "state.json")
     say = console.say
     say(f"Pair: {name} ({folder})")
@@ -66,15 +62,19 @@ def status(name: str, console: Console) -> Exit:
     if session is None:
         say("Session: none open.")
     else:
-        path = folder / (session.conflicts_file or "")
-        detail = "file missing"
-        if session.conflicts_file and path.is_file():
-            try:
-                open_count, total = conflicts.count_open(path, session)
-                detail = f"{open_count} open choices of {total}"
-            except ConfigError as exc:
-                detail = f"cannot read: {exc}"
-        say(f"Session: {session.id} open, run {session.runs}. Conflicts file: {path} ({detail}).")
+        where = "none"
+        if session.conflicts_file:
+            path = folder / session.conflicts_file
+            detail = "file missing"
+            if path.is_file():
+                try:
+                    open_count = len(conflicts.read(path, session).open_entries)
+                    total = len(session.conflicts)
+                    detail = f"{open_count} open choices of {total}"
+                except ConfigError as exc:
+                    detail = f"cannot read: {exc}"
+            where = f"{path} ({detail})"
+        say(f"Session: {session.id} open, run {session.runs}. Conflicts file: {where}.")
     if state.last_run:
         details = ", ".join(
             f"{k}: {v}" for k, v in state.last_run.items() if k not in {"time", "result"}

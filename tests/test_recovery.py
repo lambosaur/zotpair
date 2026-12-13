@@ -228,16 +228,16 @@ def test_journal_entries_removed_after_success(env: Env) -> None:
     assert env.state().pending_creates == []
 
 
-def test_state_schema_1_loads(tmp_path: object) -> None:
+def test_state_other_schema_refused(tmp_path: object) -> None:
     import json
     from pathlib import Path
 
     path = Path(str(tmp_path)) / "state.json"
     data = json.loads(State().to_json())
-    data["schema"] = 1
-    data.pop("pending_creates", None)
+    data["schema"] = 2
     path.write_text(json.dumps(data))
-    assert State.load(path).pending_creates == []
+    with pytest.raises(ConfigError, match="schema 2, expected 1"):
+        State.load(path)
 
 
 def test_journal_entry_checked_on_load(tmp_path: Path) -> None:
@@ -489,6 +489,8 @@ def test_lost_answer_on_create_again_no_duplicate(env: Env, gone: str, ids: dict
     first_sync(env)
     for prefix in (PERSONAL, GROUP):
         assert [i["title"] for i in zot.top_items(prefix).values()] == ["Beta"]
+    live = list(zot.top_items(GROUP))
+    assert [m.group for m in env.state().items] == [live]  # the gone copy left the match
     first_sync(env)
     assert "Plan: 0 writes." in env.output
 

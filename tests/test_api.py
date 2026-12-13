@@ -11,7 +11,7 @@ import pytest
 
 from tests.conftest import PERSONAL, Env
 from zotpair.api import BASE_URL, Library, LocalApi
-from zotpair.errors import ApiError, Exit, PreconditionFailed, ZoteroUnavailable
+from zotpair.errors import ApiError, Exit, ZoteroUnavailable
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -27,7 +27,7 @@ def answer(status: int, **body: object) -> Handler:
 
 
 def test_412_on_request() -> None:
-    with pytest.raises(PreconditionFailed):
+    with pytest.raises(ApiError, match="changed in Zotero"):
         api_with(answer(412)).post_objects(Library.personal(), "items", [{"key": "A"}])
 
 
@@ -57,10 +57,15 @@ def lost(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadError("Connection lost", request=request)
 
 
-def test_read_lost_after_connect_is_unavailable() -> None:
-    # A read changes nothing: a lost answer to a GET is not a lost write.
-    with pytest.raises(ZoteroUnavailable, match="not reachable"):
-        api_with(lost).get_json(f"{PERSONAL}/collections")
+def slow(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("Read timed out", request=request)
+
+
+@pytest.mark.parametrize("handler", [lost, slow])
+def test_read_lost_after_connect_says_stopped_answering(handler: Handler) -> None:
+    # A read changes nothing: a lost answer to a GET is not a lost write, and Zotero is running.
+    with pytest.raises(ZoteroUnavailable, match="stopped answering"):
+        api_with(handler).get_json(f"{PERSONAL}/collections")
 
 
 def test_missing_group_exits_5(env: Env) -> None:
@@ -81,6 +86,19 @@ def test_unknown_index_is_api_error() -> None:
         api_with(handler).post_objects(Library.personal(), "items", [{"a": 1}, {"b": 2}])
 
 
+def test_create_carries_a_write_token() -> None:
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("Zotero-Write-Token"))
+        return httpx.Response(200, json={"successful": {"0": {"key": "A"}}})
+
+    api = api_with(handler)
+    api.post_objects(Library.personal(), "items", [{"title": "x"}], create=True)
+    api.post_objects(Library.personal(), "items", [{"key": "A", "version": 1}])
+    assert seen[0] is not None and len(seen[0]) == 32 and seen[1] is None
+
+
 def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
     from tests.test_guard import LIBS, guard, trees
     from zotpair.api import WriteResult
@@ -91,7 +109,7 @@ def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
 
     class Stub(LocalApi):
         def post_objects(
-            self, lib: Library, kind: str, objects: list[dict[str, Any]], token: str | None = None
+            self, lib: Library, kind: str, objects: list[dict[str, Any]], create: bool = False
         ) -> WriteResult:
             return WriteResult(successful={0: {"key": "AAAAAAAA"}}, unchanged={1: "BBBBBBBB"})
 
@@ -107,3 +125,9 @@ def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
     )
     applier._post("personal", "items", [{"key": "AAAAAAAA"}, {"key": "BBBBBBBB"}], create=False)
     assert applier.written == 1
+    failed = WriteResult(
+        successful={0: {"key": "A"}}, unchanged={1: "B"}, failed={2: {"code": 400, "message": "bad"}}
+    )
+    objects = [{"key": "A"}, {"key": "B"}, {"key": "C"}]
+    with pytest.raises(ApiError, match="Zotero wrote 1 of 3 objects"):
+        applier._raise_failed("personal", "items", objects, failed)

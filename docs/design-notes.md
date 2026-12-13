@@ -12,9 +12,9 @@ The user-facing rules are in `README.md`.
 - Matches are stored in `state.json`: items
   (one personal key, one or more group keys), folders, and shared child notes.
   Notes have no identifier, so a note match is the only link between a note and its copy.
-- The snapshot holds, for each matched item and side: version, in-tree flag, trash flag, tree folders,
-  compared fields, prefixed tags, and a hash of each shared note; for each tree folder: name,
-  parent and version. zotpair writes it only at the end of a clean `--execute` run.
+- The snapshot holds, for each matched item and side: in-tree flag, tree folders, compared fields,
+  prefixed tags, and a hash of each shared note; for each tree folder:
+  name and parent. zotpair writes it only at the end of a clean `--execute` run.
   An object that the run did not write keeps the state read for the plan,
   so a change made during the run crosses at the next run.
 - PDFs and other attachments never cross.

@@ -1,4 +1,4 @@
-"""Identifiers of a document and their normalization (spec section 6.3)."""
+"""Identifiers of a document and their normalization."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The steps of `zotpair sync` (spec section 6.1)."""
+"""The steps of `zotpair sync`."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from zotpair.guard import WriteGuard
 from zotpair.lock import PairLock
 from zotpair.logs import RunLog
 from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
-from zotpair.paths import home, iso, pair_dir, stamp
+from zotpair.paths import home, iso, pair_config, stamp
 from zotpair.plan import Conflict, Plan
 from zotpair.state import ConflictRecord, Session, State
 from zotpair.tree import read_tree, resolve_collection
@@ -61,9 +61,8 @@ class Pair:
         return self.folder / "config.yaml"
 
 
-def resolve_pair(api: LocalApi, name: str, folder: Path, cfg: Config) -> Pair:
+def resolve_pair(api: LocalApi, name: str, config_path: Path, cfg: Config) -> Pair:
     """Find the personal collection and the group, or stop with exit code 5."""
-    config_path = folder / "config.yaml"
     personal = Library.personal()
     collections = api.collections(personal)
     proot = resolve_collection(
@@ -88,7 +87,7 @@ def resolve_pair(api: LocalApi, name: str, folder: Path, cfg: Config) -> Pair:
         groot = GROUP_ROOT
     return Pair(
         name=name,
-        folder=folder,
+        folder=config_path.parent,
         cfg=cfg,
         libraries={"personal": personal, "group": group},
         roots={"personal": proot, "group": groot},
@@ -151,8 +150,7 @@ def _write_conflicts(
     session = state.session or Session(id=log.session, conflicts_file=None)
     old_ids = {r.fingerprint: r.id for r in session.conflicts}
     next_id = max(old_ids.values(), default=0) + 1
-    entries: list[conflicts.Entry] = []
-    records: list[ConflictRecord] = []
+    rows: list[conflicts.Row] = []
 
     def add(conflict: Conflict, choice: str | None) -> None:
         nonlocal next_id
@@ -160,16 +158,14 @@ def _write_conflicts(
         if entry_id is None:
             entry_id = next_id
             next_id += 1
-        entries.append(conflicts.Entry(entry_id, conflict, choice))
-        records.append(
-            ConflictRecord(entry_id, conflict.type, conflict.fingerprint, list(conflict.options))
-        )
+        record = ConflictRecord(entry_id, conflict.type, conflict.fingerprint, list(conflict.options))
+        rows.append((record, conflict, choice))
 
     for conflict, choice in plan.applied:
         add(conflict, choice)
     for conflict in plan.conflicts:
         add(conflict, None)
-    entries.sort(key=lambda e: e.id)
+    rows.sort(key=lambda row: row[0].id)
     base = f"conflicts_{stamp()}"
     name = f"{base}.yaml"
     number = 2
@@ -177,11 +173,11 @@ def _write_conflicts(
         name = f"{base}-{number}.yaml"
         number += 1
     path = pair.folder / name
-    conflicts.write(path, pair.name, session.id, entries)
+    conflicts.write(path, pair.name, session.id, rows)
     old = None
     if session.conflicts_file and session.conflicts_file != name:
         old = pair.folder / session.conflicts_file
-    session.conflicts = sorted(records, key=lambda r: r.id)
+    session.conflicts = [record for record, _, _ in rows]
     session.conflicts_file = name
     session.runs = run
     state.session = session
@@ -211,16 +207,13 @@ def _record_failure(
 
 
 def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
-    folder = pair_dir(name)
-    if not (folder / "config.yaml").is_file():
-        raise ConfigError(
-            f'Pair "{name}" not found in {folder.parent}. Create it with `zotpair init {name}`.'
-        )
+    config_path = pair_config(name)
+    folder = config_path.parent
     lock = PairLock(folder / "state.lock")
     with lock:
         if lock.stale:
             console.say(f"Warning: {lock.stale}")
-        cfg = load(folder / "config.yaml")
+        cfg = load(config_path)
         state_path = folder / "state.json"
         state = State.load(state_path)
         if state.last_run:
@@ -243,10 +236,10 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
                     "Open the right Zotero profile, "
                     "or move the state file away to start the pair again."
                 )
-            pair = resolve_pair(api, name, folder, cfg)
+            pair = resolve_pair(api, name, config_path, cfg)
             return _run(pair, state, state_path, execute, api, console, log, run, server_id)
-        # A stop on conflicts records its own last_run; a rejected key is retried by run_sync.
-        except (ConflictsOpen, KeyRejected) as exc:
+        # A stop on conflicts records its own last_run.
+        except ConflictsOpen as exc:
             with contextlib.suppress(OSError):
                 log.event("error", message=str(exc), exit=int(exc.exit_code))
             raise
@@ -378,7 +371,14 @@ def _run(
         return Exit.OK
 
     store = KeyStore(home(), server_id)
-    ensure_key(api, store, console.interactive, console.say, console.wait, pair.name)
+    ensure_key(
+        api,
+        store,
+        console.interactive,
+        console.say,
+        console.wait,
+        f"zotpair sync {pair.name} --execute",
+    )
     state.zotero_server_id = server_id
     guard = WriteGuard(pair.cfg, trees, plan.notes, plan.items)
     applier = Applier(
@@ -402,7 +402,7 @@ def _run(
             if state.session.conflicts_file:
                 done_file = pair.folder / state.session.conflicts_file
             state.session = None
-        # Plan warnings (owner decision R2-50) show in `status`, but exit 0: nothing is left to do.
+        # Plan warnings show in `status`, but exit 0: nothing is left to do.
         warnings = len(plan.warnings)
         result = "warnings" if warnings else "ok"
         state.last_run = {"time": iso(), "result": result, "written": written}

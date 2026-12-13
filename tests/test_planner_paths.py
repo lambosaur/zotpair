@@ -219,7 +219,7 @@ def test_kept_subfolder_not_deleted_silently(env: Env) -> None:
 
 @pytest.mark.parametrize("target", ["root", "new folder", "renamed"])
 def test_subfolder_moved_out_then_parent_deleted(env: Env, target: str) -> None:
-    # Spec 7, Folders: a folder emptied by a planned folder move is empty (R2-02).
+    # A folder emptied by a planned folder move is empty.
     zot = env.zot
     a = zot.add_collection(PERSONAL, "A", env.root)
     s = zot.add_collection(PERSONAL, "S", a)

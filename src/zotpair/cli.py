@@ -1,4 +1,4 @@
-"""The command line: `zotpair init | sync | status` (spec section 5)."""
+"""The command line: `zotpair init | sync | status`."""
 
 from __future__ import annotations
 
@@ -80,53 +80,43 @@ verbose_option = click.option(
 
 @click.group(context_settings={"help_option_names": ["--help"]})
 @click.version_option(__version__, "--version", prog_name="zotpair")
-@verbose_option
-@click.pass_context
-def cli(ctx: click.Context, verbose: bool) -> None:
+def cli() -> None:
     """Keep one personal Zotero collection in two-way sync with one Zotero group library."""
-    ctx.obj = {"verbose": verbose}
-
-
-def _verbose(ctx: click.Context, verbose: bool) -> bool:
-    return verbose or bool((ctx.obj or {}).get("verbose"))
 
 
 @cli.command()
 @click.argument("pair")
 @verbose_option
-@click.pass_context
-def init(ctx: click.Context, pair: str, verbose: bool) -> int:
+def init(pair: str, verbose: bool) -> int:
     """Create the config of PAIR interactively.
 
     Asks Zotero for a write key if none is stored. Writes nothing to the libraries.
     """
-    return _run(_verbose(ctx, verbose), lambda c: init_pair(pair, make_api(), c, _choose))
+    return _run(verbose, lambda c: init_pair(pair, make_api(), c, _choose))
 
 
 @cli.command()
 @click.argument("pair")
 @click.option("--execute", is_flag=True, help="Write to Zotero. Without it, print the plan only.")
 @verbose_option
-@click.pass_context
-def sync(ctx: click.Context, pair: str, execute: bool, verbose: bool) -> int:
+def sync(pair: str, execute: bool, verbose: bool) -> int:
     """Sync PAIR.
 
     A dry run by default: it prints the plan and writes its log, but nothing to Zotero.
     """
-    return _run(_verbose(ctx, verbose), lambda c: run_sync(pair, execute, make_api(), c))
+    return _run(verbose, lambda c: run_sync(pair, execute, make_api(), c))
 
 
 @cli.command(name="status")
 @click.argument("pair")
 @verbose_option
-@click.pass_context
-def status_command(ctx: click.Context, pair: str, verbose: bool) -> int:
+def status_command(pair: str, verbose: bool) -> int:
     """Print a read-only summary of PAIR."""
-    return _run(_verbose(ctx, verbose), lambda c: status(pair, c))
+    return _run(verbose, lambda c: status(pair, c))
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the CLI and exit with the exit code of spec section 5.1."""
+    """Run the CLI and exit with the exit code of `errors.Exit`."""
     try:
         result: Any = cli.main(args=argv, prog_name="zotpair", standalone_mode=False)
     except click.UsageError as exc:

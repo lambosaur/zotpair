@@ -7,6 +7,7 @@ import pytest
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
+from zotpair.model import Side
 from zotpair.state import State
 
 
@@ -135,7 +136,7 @@ def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
 
 
 def test_group_merge_into_unseen_item_leaves_personal_unchanged(env: Env) -> None:
-    # Spec case 6: the kept item is the merging side's change, not an edit to copy (ledger Task 14).
+    # The kept item is the merging side's change, not an edit to copy.
     zot = env.zot
     p, g1 = matched_pair(env, tags=[{"tag": "shared:x"}])
     tags = [{"tag": "shared:x"}, {"tag": "shared:g2"}]
@@ -208,7 +209,8 @@ def test_new_empty_field_no_false_conflict(env: Env) -> None:
     p, g = matched_pair(env)
     path = env.pair_dir / "state.json"
     state = State.load(path)
-    for side, key in (("personal", p), ("group", g)):
+    pairs: tuple[tuple[Side, str], ...] = (("personal", p), ("group", g))
+    for side, key in pairs:
         state.snapshot[side].items[key].fields.pop("volume")  # as before a schema update
     state.save(path)
     zot.edit(GROUP, g, volume="5")
@@ -349,3 +351,16 @@ def test_moved_note_whose_copy_changed_is_a_conflict(env: Env) -> None:
     first_sync(env)
     assert zot.lib(GROUP).items[copy]["deleted"]
     assert notes_of(env, GROUP, env.group_item(p2)) == ["<p>idea</p>"]
+
+
+def test_content_choice_without_the_field_warns(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    p, g = matched_pair(env, volume="1")
+    zot.edit(PERSONAL, p, volume="2")
+    zot.lib(GROUP).items[g].pop("volume")  # the group copy became a type without this field
+    zot.edit(GROUP, g, itemType="book")
+    assert env.sync() == Exit.CONFLICTS
+    env.choose({1: "personal"})
+    first_sync(env)
+    assert any("has no such field: not copied" in line for line in env.output), env.output

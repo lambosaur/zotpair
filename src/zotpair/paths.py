@@ -1,4 +1,4 @@
-"""Locations of the files of zotpair, private file writes, and time stamps (spec section 4)."""
+"""Locations of the files of zotpair, private file writes, and time stamps."""
 
 from __future__ import annotations
 
@@ -29,6 +29,16 @@ def pair_dir(name: str) -> Path:
             "Use letters, digits, '.', '_' or '-', and start with a letter or a digit."
         )
     return home() / "pairs" / name
+
+
+def pair_config(name: str) -> Path:
+    """Return the path of `config.yaml` of an existing pair, or stop with exit code 1."""
+    path = pair_dir(name) / "config.yaml"
+    if not path.is_file():
+        raise ConfigError(
+            f'Pair "{name}" not found in {path.parent.parent}. Create it with `zotpair init {name}`.'
+        )
+    return path
 
 
 def ensure_dir(path: Path) -> Path:
@@ -64,11 +74,11 @@ def write_private(path: Path, text: str) -> None:
         raise
 
 
-def stamp(moment: datetime | None = None) -> str:
+def stamp() -> str:
     """Return a local time stamp for file names: `YYYY-MM-DDTHHMMSS`."""
-    return (moment or datetime.now()).strftime("%Y-%m-%dT%H%M%S")
+    return datetime.now().strftime("%Y-%m-%dT%H%M%S")
 
 
-def iso(moment: datetime | None = None) -> str:
+def iso() -> str:
     """Return a local time for file content: `YYYY-MM-DDTHH:MM:SS`."""
-    return (moment or datetime.now()).strftime("%Y-%m-%dT%H:%M:%S")
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")

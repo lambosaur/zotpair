@@ -1,4 +1,4 @@
-"""The trees of a pair as zotpair sees them, and the field rules (spec sections 2 and 7)."""
+"""The trees of a pair as zotpair sees them, and the field rules."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ NOT_METADATA = {
     "dateModified",
     "deleted",
     "citationKey",
+    "inPublications",  # My Publications exists only in a personal library
     "parentItem",
     "note",
     "linkMode",
@@ -72,6 +73,11 @@ def is_empty(value: object) -> bool:
 def tag_names(data: dict[str, Any]) -> list[str]:
     """Return the names of the tags of an item."""
     return [str(t["tag"]) for t in data.get("tags") or []]
+
+
+def has_prefixed_tag(data: dict[str, Any], prefix: str) -> bool:
+    """Return True if an item or note carries a tag that starts with the prefix."""
+    return any(t.startswith(prefix) for t in tag_names(data))
 
 
 def prefixed(names: list[str], prefix: str) -> list[str]:
@@ -221,3 +227,7 @@ class Tree:
     def is_tree_folder(self, key: str) -> bool:
         """Return True for the root and the subfolders of the tree."""
         return key == self.root or key in self.folders
+
+    def note_parent(self, key: str) -> Item | None:
+        """Return the item that holds the child note `key`, or None."""
+        return next((item for item in self.items.values() if key in item.notes), None)

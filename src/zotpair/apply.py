@@ -1,4 +1,4 @@
-"""Apply a plan through the local API, in the order of spec section 6.4.
+"""Apply a plan through the local API, in the write order.
 
 Each write passes the write guard first. `state.json` is saved after each batch, so a crash or a
 412 response keeps the matches of the batches that Zotero accepted.
@@ -10,8 +10,8 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 
-from zotpair.api import BATCH, Library, LocalApi, WriteResult, write_token
-from zotpair.errors import ApiError, PreconditionFailed, UnresolvedRef, WriteGuardError
+from zotpair.api import BATCH, Library, LocalApi, WriteResult
+from zotpair.errors import ApiError, UnresolvedRef, WriteGuardError
 from zotpair.guard import WriteGuard
 from zotpair.logs import RunLog
 from zotpair.model import (
@@ -38,16 +38,15 @@ from zotpair.plan import (
     UpdateItem,
     UpdateNote,
 )
-from zotpair.state import ItemMatch, KeyPair, PendingCreate, State
+from zotpair.state import KeyPair, PendingCreate, State, counterpart, match_with, record_copy
 
 A = TypeVar("A", bound=Action)
 # Keys that a field update must never carry: the applier sets them itself, after the guard checks.
 RESERVED = {"key", "version", "collections", "deleted", "parentItem", "tags", "relations", "itemType"}
 NOTE_FIELDS = {"note", "tags"}
-T = TypeVar("T")
 
 
-def _chunks(seq: Sequence[T], size: int = BATCH) -> list[Sequence[T]]:
+def _chunks[T](seq: Sequence[T], size: int = BATCH) -> list[Sequence[T]]:
     return [seq[i : i + size] for i in range(0, len(seq), size)]
 
 
@@ -84,10 +83,10 @@ class Applier:
     def _counterpart(self, side: Side, key: str) -> str:
         if key == self.trees[side].root:
             return self.trees[other(side)].root
-        for pair in self.state.folders:
-            if getattr(pair, side) == key:
-                return str(getattr(pair, other(side)))
-        raise UnresolvedRef(f"No {other(side)} folder matches {side} folder {key}.")
+        found = counterpart(self.state.folders, side, key)
+        if found is None:
+            raise UnresolvedRef(f"No {other(side)} folder matches {side} folder {key}.")
+        return found
 
     def folder_key(self, ref: Ref, side: Side) -> str | None:
         """Return the key of a folder on `side`. None is the group library root."""
@@ -98,11 +97,9 @@ class Applier:
         """Return the key of an item on `side`."""
         if ref.side == side:
             return ref.key
-        for match in self.state.items:
-            if ref.side == "personal" and match.personal == ref.key and match.group:
-                return match.group[0]
-            if ref.side == "group" and ref.key in match.group:
-                return match.personal
+        match = match_with(self.state.items, ref.side, ref.key)
+        if match is not None and match.group:
+            return match.group[0] if side == "group" else match.personal
         raise ApiError(f"No {side} item matches {ref.side} item {ref.key}.")
 
     def _collections(self, side: Side, refs: list[Ref], keep: list[str]) -> list[str]:
@@ -132,17 +129,16 @@ class Applier:
 
     def _parent_of(self, side: Side, key: str) -> str | None:
         """Return the parent item of a child note read in the tree, or None."""
-        return next((i.key for i in self.trees[side].items.values() if key in i.notes), None)
+        parent = self.trees[side].note_parent(key)
+        return parent.key if parent is not None else None
 
     def _full(self, side: Side, key: str) -> dict[str, Any]:
         """Return the object as read, so an update is safe with patch or replace semantics."""
         item = self.trees[side].items.get(key)
         data = item.data if item is not None else None
         if data is None:
-            note = next(
-                (i.notes[key] for i in self.trees[side].items.values() if key in i.notes), None
-            )
-            data = note.data if note is not None else {}
+            parent = self.trees[side].note_parent(key)
+            data = parent.notes[key].data if parent is not None else {}
         return {k: v for k, v in data.items() if k != "dateModified"}
 
     def _folder_object(self, side: Side, key: str) -> dict[str, Any]:
@@ -161,7 +157,7 @@ class Applier:
     ) -> WriteResult:
         lib = self.libs[side]
         self.guard.library(side, lib)
-        result = self.api.post_objects(lib, kind, objects, write_token() if create else None)
+        result = self.api.post_objects(lib, kind, objects, create=create)
         self.written += len(result.successful)
         return result
 
@@ -195,13 +191,13 @@ class Applier:
         index, info = min(result.failed.items())
         obj = objects[index]
         label = obj.get("key") or obj.get("title") or obj.get("name") or index
-        done = len(result.successful) + len(result.unchanged)
+        done = len(result.successful)
         written = (
             f"Zotero wrote {done} of {len(objects)} objects of this batch; zotpair recorded them."
         )
         prefix = self.libs[side].prefix
         if info.get("code") == 412:
-            raise PreconditionFailed(
+            raise ApiError(
                 f"{kind} {label} in {prefix} changed in Zotero after zotpair read it. "
                 f"{written} Run the sync again."
             )
@@ -220,7 +216,7 @@ class Applier:
         self.state.notes = self.plan.notes
         self.state.pending_creates = []  # the planner recovered or re-planned every entry
         self.save()
-        actions = self.plan.ordered()
+        actions = self.plan.actions  # the calls below give the write order
 
         def of(kind: type[A]) -> list[A]:
             return [a for a in actions if isinstance(a, kind)]
@@ -241,7 +237,7 @@ class Applier:
             ready: list[tuple[CreateFolder, str | None]] = []
             for action in pending:
                 try:
-                    parent = self.folder_key(action.parent, action.side) if action.parent else None
+                    parent = self.folder_key(action.parent, action.side)
                 except UnresolvedRef:
                     continue
                 ready.append((action, parent))
@@ -307,19 +303,7 @@ class Applier:
 
     def _record_created_item(self, action: CreateItem, key: str) -> None:
         """Record the match of a new copy; a create again replaces the gone copy in its match."""
-        source = action.source.key
-        if action.side == "group":
-            for match in self.state.items:
-                if match.personal == source:
-                    match.group = [key, *(k for k in match.group if k != action.replaces)]
-                    return
-            self.state.items.append(ItemMatch(source, [key]))
-        else:
-            for match in self.state.items:
-                if source in match.group:
-                    match.personal = key
-                    return
-            self.state.items.append(ItemMatch(key, [source]))
+        record_copy(self.state.items, action.side, action.source.key, key, action.replaces)
 
     def _create_items(self, creates: list[CreateItem]) -> None:
         """Create the items in batches, each batch journaled before it is sent."""
@@ -502,11 +486,12 @@ class Applier:
                 raise ApiError(f'Refusing to delete the root or review folder "{action.path}".')
             self.guard.library(action.side, self.libs[action.side])
             version = self._version(action.side, action.key, action.version)
-            if self.api.delete_collection(self.libs[action.side], action.key, version):
-                self.written += 1
+            deleted = self.api.delete_collection(self.libs[action.side], action.key, version)
             self.written_keys[action.side].add(action.key)
             self.state.folders = [
                 p for p in self.state.folders if getattr(p, action.side) != action.key
             ]
-            self._logged(action.side, "delete_folder", folder=action.key, path=action.path)
+            if deleted:  # else the folder was already gone: nothing to count or log
+                self.written += 1
+                self._logged(action.side, "delete_folder", folder=action.key, path=action.path)
             self.save()

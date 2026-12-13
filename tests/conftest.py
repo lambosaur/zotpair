@@ -14,12 +14,12 @@ import keyring.errors
 import pytest
 from keyring.backends import fail
 
-from tests.fake_zotero import GROUP_ID, FakeZotero
+from tests.fake_zotero import GROUP_ID, SERVER_ID, FakeZotero
 from zotpair import config
 from zotpair.api import LocalApi
 from zotpair.errors import Exit, ZotpairError
 from zotpair.paths import write_private
-from zotpair.state import State
+from zotpair.state import State, match_with
 from zotpair.sync import Console, run_sync
 
 PERSONAL = "users/0"
@@ -38,7 +38,6 @@ class Env:
     folders: dict[str, str]  # personal subfolder name -> key
     outside: str  # a personal collection outside the tree
     output: list[str] = field(default_factory=list)
-    answers: int = 0
 
     @property
     def pair_dir(self) -> Path:
@@ -91,17 +90,17 @@ class Env:
 
     def group_item(self, source: str) -> str:
         """Return the group key matched with a personal key."""
-        for match in self.state().items:
-            if match.personal == source:
-                return match.group[0]
-        raise KeyError(source)
+        match = match_with(self.state().items, "personal", source)
+        if match is None:
+            raise KeyError(source)
+        return match.group[0]
 
     def personal_item(self, source: str) -> str:
         """Return the personal key matched with a group key."""
-        for match in self.state().items:
-            if source in match.group:
-                return match.personal
-        raise KeyError(source)
+        match = match_with(self.state().items, "group", source)
+        if match is None:
+            raise KeyError(source)
+        return match.personal
 
 
 class MemoryKeyring(keyring.backend.KeyringBackend):
@@ -113,6 +112,7 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
         super().__init__()  # type: ignore[no-untyped-call]
         self.store: dict[tuple[str, str], str] = {}
         self.fail: set[str] = set()
+        self.refuse_delete = False  # the macOS backend raises PasswordDeleteError for a refusal too
 
     def _check(self, operation: str) -> None:
         if operation in self.fail:
@@ -128,7 +128,7 @@ class MemoryKeyring(keyring.backend.KeyringBackend):
 
     def delete_password(self, service: str, username: str) -> None:
         self._check("delete")
-        if (service, username) not in self.store:
+        if self.refuse_delete or (service, username) not in self.store:
             raise keyring.errors.PasswordDeleteError("no such password")
         del self.store[(service, username)]
 
@@ -165,5 +165,5 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     outside = zot.add_collection(PERSONAL, "OTHER", projects)
     text = config.render("00_all_projects/PANORAMA", "test", GROUP_ID, "Test group")
     write_private(home / "pairs" / PAIR / "config.yaml", text)
-    write_private(home / "local_key", KEY + "\n")
+    write_private(home / "local_key", f"{SERVER_ID} {KEY}\n")
     return Env(zot=zot, home=home, root=root, folders=folders, outside=outside)

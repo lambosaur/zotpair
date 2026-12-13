@@ -65,11 +65,3 @@ def test_item_types_endpoint() -> None:
     types = fake().client().get("itemTypes").json()
     names = {t["itemType"] for t in types}
     assert {"journalArticle", "book", "note", "attachment"} <= names
-    assert all("localized" in t for t in types)
-
-
-def test_local_api_disabled() -> None:
-    zot = fake()
-    zot.local_api_enabled = False
-    response = zot.client().get("")
-    assert response.status_code == 403

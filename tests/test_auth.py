@@ -18,7 +18,9 @@ from tests.fake_zotero import SERVER_ID, FakeZotero
 from tests.test_acceptance import article
 from zotpair.api import LocalApi
 from zotpair.auth import KeyStore
-from zotpair.errors import Exit
+from zotpair.commands import init_pair
+from zotpair.errors import AuthorizationError, Exit
+from zotpair.sync import Console
 
 
 def test_locked_keyring_message(env: Env, memory_keyring: MemoryKeyring) -> None:
@@ -56,14 +58,14 @@ def test_job_without_key_names_the_file_store(
         (env.home / "local_key").unlink()
     env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
     assert env.sync() == Exit.ZOTERO
-    assert f"Run `ZOTPAIR_KEY_STORE=file zotpair sync {PAIR} --execute` once" in env.output[-1]
+    assert f"run `ZOTPAIR_KEY_STORE=file zotpair sync {PAIR} --execute` there once" in env.output[-1]
 
 
 def test_job_without_key_keyring_store(env: Env, memory_keyring: MemoryKeyring) -> None:
     (env.home / "local_key").unlink()
     env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
     assert env.sync() == Exit.ZOTERO
-    assert f"Run `zotpair sync {PAIR} --execute` once in a terminal" in env.output[-1]
+    assert f"run `zotpair sync {PAIR} --execute` there once" in env.output[-1]
 
 
 def test_old_fallback_file_with_working_keyring_not_reported_as_no_backend(
@@ -85,9 +87,9 @@ def test_two_databases_in_fallback_file(env: Env) -> None:
     assert KeyStore(env.home, "THIRDDB00001").get() == "t" * 32
 
 
-def test_single_token_file_migrates(env: Env) -> None:
+def test_single_token_line_is_ignored(env: Env) -> None:
     (env.home / "local_key").write_text(KEY + "\n")
-    assert KeyStore(env.home, SERVER_ID).get() == KEY
+    assert KeyStore(env.home, SERVER_ID).get() is None
 
 
 def test_failed_delete_stops_retry(env: Env, memory_keyring: MemoryKeyring) -> None:
@@ -97,6 +99,23 @@ def test_failed_delete_stops_retry(env: Env, memory_keyring: MemoryKeyring) -> N
     assert env.sync(interactive=True) == Exit.ZOTERO
     assert "could not be removed" in env.output[-1]
     assert env.zot.authorize_answers == []
+
+
+def test_refused_delete_is_reported(env: Env, memory_keyring: MemoryKeyring) -> None:
+    memory_keyring.store[("zotpair", SERVER_ID)] = "z" * 32  # rejected by the fake
+    memory_keyring.refuse_delete = True
+    env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
+    assert env.sync(interactive=True) == Exit.ZOTERO
+    assert "could not be removed from the OS keyring" in env.output[-1]
+    assert env.zot.authorize_answers == []
+
+
+def test_init_without_terminal_names_init(env: Env) -> None:
+    (env.home / "local_key").unlink()
+    console = Console(say=env.output.append, interactive=False)
+    api = LocalApi(client=env.zot.client())
+    with pytest.raises(AuthorizationError, match="zotpair init fresh` there once"):
+        init_pair("fresh", api, console, lambda _label, _options: 0)
 
 
 def test_keyring_round_trip(memory_keyring: MemoryKeyring, tmp_path: object) -> None:
@@ -130,8 +149,10 @@ def test_second_401_exits_4(env: Env) -> None:
     env.zot.authorize_answers.append((200, {"key": "b" * 32, "remember": True}))
     assert env.sync(interactive=True) == Exit.ZOTERO
     assert "rejected" in env.output[-1]
-    assert "Run the sync again in a terminal" in env.output[-1]  # the action, spec 9.1
+    assert "Run the sync again in a terminal" in env.output[-1]
     assert env.zot.top_items(GROUP) == {}
+    last_run = env.state().last_run
+    assert last_run is not None and last_run["result"] == "error"
 
 
 def test_key_never_printed_or_logged(

@@ -24,7 +24,7 @@ Zotero's own sync moves the changes to and from zotero.org.
 | Zotero desktop | Version 10 or later, running, with data sync on.                                          |
 | Local API      | Zotero > Settings > Advanced: "Allow other applications on this computer to communicate". |
 | Group          | It exists, and you can edit its items. Create it on zotero.org.                           |
-| System         | macOS or Linux, Python 3.11 or later. uv can install Python for you; pipx uses yours.     |
+| System         | macOS or Linux, Python 3.13 or later. uv can install Python for you; pipx uses yours.     |
 
 zotpair supports Zotero 10 and later, through version 3 of the local API.
 Its reads and writes were checked on Zotero 10.0.9 (macOS), on a test group
@@ -37,17 +37,19 @@ Install zotpair as a tool: it gets its own environment, and the `zotpair` comman
 With [uv](https://docs.astral.sh/uv/) (recommended):
 
 ```sh
-uv tool install git+https://github.com/lambosaur/zotpair.git@v0.1.0
+uv tool install git+https://github.com/lambosaur/zotpair.git@feat/v1
 ```
 
 Or with [pipx](https://pipx.pypa.io/):
 
 ```sh
-pipx install git+https://github.com/lambosaur/zotpair.git@v0.1.0
+pipx install git+https://github.com/lambosaur/zotpair.git@feat/v1
 ```
 
+There is no release tag yet: `feat/v1` is the branch to install.
+Once `v0.1.0` exists, install that tag instead.
 Both put the command in `~/.local/bin`.
-To update, install the new tag with `--force`; to remove,
+To update, install again with `--force`; to remove,
 run `uv tool uninstall zotpair` or `pipx uninstall zotpair`.
 Once zotpair is on PyPI, `uv tool install zotpair` will be enough.
 
@@ -109,7 +111,7 @@ It writes `conflicts_<time>.yaml` in the folder of the pair.
 Set each `choice` in that file, then run `zotpair sync <pair> --execute` again.
 If you delete that file, the next run warns, plans again, and writes a new file:
 the choices of the deleted file are lost, and nothing else is.
-A dry run prints the conflicts and exits with 2, but writes no file.
+A dry run prints the conflicts and exits with 2, but writes no conflicts file.
 
 | Type               | Cause                                                                              | Options             |
 | ------------------ | ---------------------------------------------------------------------------------- | ------------------- |

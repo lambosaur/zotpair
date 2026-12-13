@@ -1,10 +1,10 @@
-"""The `config.yaml` of a pair: defaults, validation and the file that `init` writes (spec 4.1)."""
+"""The `config.yaml` of a pair: defaults, validation and the file that `init` writes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import yaml
 
@@ -14,8 +14,8 @@ from zotpair.errors import ConfigError
 FolderMode = Literal["mirror", "ignore"]
 MetadataUpdate = Literal["none", "fill_empty", "overwrite"]
 
-FOLDER_MODES = ("mirror", "ignore")
-METADATA_UPDATES = ("none", "fill_empty", "overwrite")
+FOLDER_MODES: tuple[str, ...] = get_args(FolderMode)
+METADATA_UPDATES: tuple[str, ...] = get_args(MetadataUpdate)
 
 # The keys of the file. A nested dict is a section. A tuple of strings lists the allowed values;
 # a type, or a tuple of types, gives the allowed types.
@@ -117,7 +117,7 @@ def parse(data: object, path: Path) -> Config:
             raise ConfigError(
                 f'Key "{key}" in {path} is empty: every tag or note would cross. Set a prefix.'
             )
-    keep = data.get("logs", {}).get("keep", 30)
+    keep = data.get("logs", {}).get("keep", Config.logs_keep)
     if keep < 1:
         raise ConfigError(f'Key "logs.keep" in {path} must be 1 or more.')
     group_collection = group.get("collection")
@@ -151,7 +151,8 @@ def load(path: Path) -> Config:
 
 
 def render(personal: str, personal_comment: str, group_id: int, group_comment: str) -> str:
-    """Return the text of a new `config.yaml` with the defaults of spec section 4.1."""
+    """Return the text of a new `config.yaml`, with the defaults of `Config`."""
+    d = Config
     return f"""\
 personal:
   collection: "{personal}"   # {personal_comment}
@@ -159,15 +160,15 @@ group:
   id: {group_id}   # {group_comment}
   collection: null   # null = whole group library; else path or key
 review_folders:
-  personal: "00_removed_in_group"   # created by zotpair in the personal tree root
-  group: "00_to_remove"   # created by zotpair in the group tree root
-folders: mirror   # mirror | ignore
+  personal: "{d.review_personal}"   # created by zotpair in the personal tree root
+  group: "{d.review_group}"   # created by zotpair in the group tree root
+folders: {d.folders}   # {" | ".join(FOLDER_MODES)}
 tags:
-  prefix: "shared:"   # only tags with this prefix cross
+  prefix: "{d.tag_prefix}"   # only tags with this prefix cross
 notes:
-  tag_prefix: "shared:"   # only notes with a tag with this prefix cross
-metadata_update: fill_empty   # none | fill_empty | overwrite
+  tag_prefix: "{d.note_tag_prefix}"   # only notes with a tag with this prefix cross
+metadata_update: {d.metadata_update}   # {" | ".join(METADATA_UPDATES)}
 item_types: all   # all | list of Zotero item types
 logs:
-  keep: 30
+  keep: {d.logs_keep}
 """

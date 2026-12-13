@@ -1,4 +1,13 @@
 # Allowed words for the `typos` spell checker, with what each one is.
 
 [files]
-extend-exclude = ["pixi.lock", "tests/data/"]
+# Machine-made audit reports keep the text of their tool.
+extend-exclude = ["pixi.lock", "tests/data/", "docs/review/*/dishonest-code-audit/"]
+
+[default.extend-identifiers]
+ba04f44 = "ba04f44" # a git commit hash, cited in docs/review
+f794afe = "f794afe" # a git commit hash, cited in docs/review
+
+[default.extend-words]
+informations = "informations" # verbatim pyright output, cited in docs/review
+temporar = "temporar"         # a search pattern stem of the stub audit, cited in docs/review

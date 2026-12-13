@@ -1,7 +1,7 @@
 # Integration tests against a real Zotero
 
-These tests check the open points of `docs/zotero-local-api.md` against the Zotero app on your
-computer.
+These tests check the write facts
+and the open points of `docs/zotero-local-api.md` against the Zotero app on your computer.
 `pixi run check` and CI never run them.
 
 ## Before you run them
@@ -10,6 +10,9 @@ computer.
 2. Create a test group on zotero.org that holds nothing you need, and let Zotero sync it.
 3. Store a key once: run `pixi run zotpair init <any pair>` in a terminal and click "Always Allow".
    Or set `ZOTPAIR_IT_KEY` to a key.
+4. Optional: set `ZOTPAIR_IT_COLLECTION` to the key or path of a personal collection,
+   so that `test_dry_run_reads_real_trees` reads your real trees
+   (a dry run: nothing is written to Zotero).
 
 ## Run
 

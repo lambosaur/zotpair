@@ -1,4 +1,4 @@
-"""Read the tree of each side through the local API (spec section 6.1, step 5)."""
+"""Read the tree of each side through the local API."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from zotpair.api import Library, LocalApi
 from zotpair.config import Config
 from zotpair.errors import MissingError
-from zotpair.model import GROUP_ROOT, Folder, Item, Note, Side, Tree
+from zotpair.model import GROUP_ROOT, Folder, Item, Note, Tree
 
 KEY = re.compile(r"^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$")
 
@@ -71,7 +71,7 @@ def read_tree(
     matched_keys: set[str],
 ) -> Tree:
     """Read one side: folders, items (trash included), child notes, relations."""
-    side: Side = "personal" if lib.side == "personal" else "group"
+    side = lib.side
     collections = api.collections(lib)
     review = _review_folder(collections, root, cfg.review_folder(side))
     live = {c["key"]: c for c in collections if not c["data"].get("deleted")}

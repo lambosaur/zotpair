@@ -2,10 +2,10 @@
 
 ## Two ways to have zotpair on a machine
 
-| Use                     | Command                           | Where the code comes from                     |
-| ----------------------- | --------------------------------- | --------------------------------------------- |
-| Real syncs (also yours) | `uv tool install ...@vX.Y.Z`      | A release tag, in its own environment         |
-| Development and tests   | `make setup`, then `pixi run ...` | This working tree, installed in editable mode |
+| Use                     | Command                           | Where the code comes from                                    |
+| ----------------------- | --------------------------------- | ------------------------------------------------------------ |
+| Real syncs (also yours) | `uv tool install ...@vX.Y.Z`      | A release tag (none yet, see README), in its own environment |
+| Development and tests   | `make setup`, then `pixi run ...` | This working tree, installed in editable mode                |
 
 Keep them apart.
 A scheduled sync must not run half-finished code from your working tree.
@@ -20,6 +20,7 @@ This command needs only git and pixi.
 It installs the development environment, with zotpair in editable mode, and the git hooks.
 You can run it again at any time.
 Run the development version with `pixi run zotpair ...`.
+`make doctor` checks the machine and the hooks; `make setup` fails when a check fails.
 
 ## Checks
 
@@ -27,8 +28,7 @@ Fast checks and formatters run on each commit.
 The full check runs on each push, and in CI on Linux and macOS:
 
 ```sh
-pixi run check                 # hooks on all files, mypy, pytest (Python 3.11)
-pixi run -e py313 test         # tests on Python 3.13
+pixi run check                 # hooks on all files, mypy, pytest (Python 3.13)
 ```
 
 Do not use `--no-verify`.

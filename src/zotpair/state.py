@@ -1,4 +1,4 @@
-"""The `state.json` of a pair: matches, snapshot and session (spec section 4.2)."""
+"""The `state.json` of a pair: matches, snapshot and session."""
 
 from __future__ import annotations
 
@@ -8,12 +8,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 from zotpair.errors import ConfigError
-from zotpair.model import Side
+from zotpair.model import SIDES, Side, other
 from zotpair.paths import write_private
 
-SCHEMA = 2  # 2: pending_creates (recovery journal)
-READABLE_SCHEMAS = (1, 2)
-SIDES = ("personal", "group")
+SCHEMA = 1
 
 
 @dataclass
@@ -32,13 +30,40 @@ class KeyPair:
     group: str
 
 
+def match_with(items: list[ItemMatch], side: Side, key: str) -> ItemMatch | None:
+    """Return the match that holds `key` on `side`, or None."""
+    for match in items:
+        if (key == match.personal) if side == "personal" else (key in match.group):
+            return match
+    return None
+
+
+def counterpart(pairs: list[KeyPair], side: Side, key: str) -> str | None:
+    """Return the key paired with `key` of `side`, or None."""
+    for pair in pairs:
+        if getattr(pair, side) == key:
+            return str(getattr(pair, other(side)))
+    return None
+
+
+def record_copy(
+    items: list[ItemMatch], side: Side, source: str, key: str, replaces: str | None
+) -> None:
+    """Record a new copy `key` on `side` of `source`; a create again replaces the gone copy."""
+    match = match_with(items, other(side), source)
+    if match is None:
+        items.append(ItemMatch(source, [key]) if side == "group" else ItemMatch(key, [source]))
+    elif side == "group":
+        match.group = [key, *(k for k in match.group if k != replaces)]
+    else:
+        match.personal = key
+
+
 @dataclass
 class ItemSnap:
     """The state of one item on one side at the end of the last clean `--execute` run."""
 
-    version: int
     in_tree: bool
-    trashed: bool
     folders: list[str]
     fields: dict[str, Any]
     tags: list[str]  # prefixed tags only
@@ -51,7 +76,6 @@ class FolderSnap:
 
     name: str
     parent: str
-    version: int
 
 
 @dataclass
@@ -69,7 +93,7 @@ class ConflictRecord:
     id: int
     type: str
     fingerprint: str
-    options: list[str] = field(default_factory=list)  # empty in older state files
+    options: list[str]
 
 
 @dataclass
@@ -104,7 +128,7 @@ class State:
     items: list[ItemMatch] = field(default_factory=list)
     folders: list[KeyPair] = field(default_factory=list)
     notes: list[KeyPair] = field(default_factory=list)
-    snapshot: dict[str, SideSnap] = field(
+    snapshot: dict[Side, SideSnap] = field(
         default_factory=lambda: {side: SideSnap() for side in SIDES}
     )
     session: Session | None = None
@@ -144,9 +168,12 @@ class State:
         if not path.exists():
             return cls()
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return cls.from_dict(data)
-        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ConfigError(f"Cannot read {path}: {exc}") from exc
+        try:
+            return cls.from_dict(json.loads(text))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ConfigError(
                 f"State file {path} is not valid ({exc}). zotpair writes this file: "
                 "restore it from a backup, or move it away to start the pair again."
@@ -155,10 +182,10 @@ class State:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> State:
         """Build the state from the content of `state.json`."""
-        if data.get("schema") not in READABLE_SCHEMAS:
-            raise ValueError(f"schema {data.get('schema')!r}, expected one of {READABLE_SCHEMAS}")
+        if data.get("schema") != SCHEMA:
+            raise ValueError(f"schema {data.get('schema')!r}, expected {SCHEMA}")
         matches = data["matches"]
-        snapshot = {
+        snapshot: dict[Side, SideSnap] = {
             side: SideSnap(
                 items={k: ItemSnap(**v) for k, v in data["snapshot"][side]["items"].items()},
                 folders={k: FolderSnap(**v) for k, v in data["snapshot"][side]["folders"].items()},
@@ -185,7 +212,6 @@ class State:
             session=session,
             last_run=data.get("last_run"),
             pending_creates=[PendingCreate(**p) for p in data.get("pending_creates", [])],
-            # "pending_uploads" (PDF push, removed from v1) is ignored: nothing can retry them.
         )
         state.validate()
         return state

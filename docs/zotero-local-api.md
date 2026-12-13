@@ -34,8 +34,8 @@ The upload facts stay here as facts about the local API.
 | Writes need Zotero 10 or later, the header `Zotero-Server-ID` (else 428) and `Zotero-API-Key` (else 401).                                                                                                       | `api.py`    |
 | `POST local/authorize` with `{"appName": ...}` shows Allow / Always Allow / Deny. The answer is `{"key", "remember"}`; `remember` is true only for Always Allow. Deny: 403. More than 5 requests a minute: 429. | `auth.py`   |
 | A key without `remember` is used up by its first write.                                                                                                                                                         | `auth.py`   |
-| Local versions count transactions of the local database; they differ from zotero.org versions.                                                                                                                  | `engine.py` |
-| `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                     | `apply.py`  |
+| Local versions count transactions of the local database; they differ from zotero.org versions.                                                                                                                  | `apply.py`  |
+| `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                     | `api.py`    |
 | Only `imported_file` and `imported_url` attachments take a file upload.                                                                                                                                         | not used    |
 
 ## Open points
@@ -54,11 +54,6 @@ Run it before the first real sync, then tick the points that pass.
       the other objects are written.
 - [x] `"deleted": 0` restores an item from the trash.
 - [x] An attachment item can be created in a group and its file uploaded through the local API.
-- [ ] That file reaches the group storage on zotero.org after Zotero syncs.
-      No longer concerns zotpair: v1 uploads nothing.
-- [ ] The answer when you have no file-edit right in the group
-      (group permissions are not in the local metadata).
-      No longer concerns zotpair: v1 uploads nothing.
 - [ ] A trashed collection: does it disappear from `collections`, or does it carry `deleted: true`?
 - [x] An empty `citationKey` on a new item is accepted, and Zotero fills in a key of its own.
 - [ ] `keyring` on a headless Linux session and in a cron job (no session bus).

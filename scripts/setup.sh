@@ -15,4 +15,4 @@ pixi install
 pixi run setup-hooks
 
 echo
-bash scripts/doctor.sh || true
+bash scripts/doctor.sh
