@@ -38,7 +38,7 @@ from zotpair.plan import (
     UpdateItem,
     UpdateNote,
 )
-from zotpair.state import ItemMatch, KeyPair, PendingCreate, State
+from zotpair.state import KeyPair, PendingCreate, State, counterpart, match_with, record_copy
 
 A = TypeVar("A", bound=Action)
 # Keys that a field update must never carry: the applier sets them itself, after the guard checks.
@@ -83,10 +83,10 @@ class Applier:
     def _counterpart(self, side: Side, key: str) -> str:
         if key == self.trees[side].root:
             return self.trees[other(side)].root
-        for pair in self.state.folders:
-            if getattr(pair, side) == key:
-                return str(getattr(pair, other(side)))
-        raise UnresolvedRef(f"No {other(side)} folder matches {side} folder {key}.")
+        found = counterpart(self.state.folders, side, key)
+        if found is None:
+            raise UnresolvedRef(f"No {other(side)} folder matches {side} folder {key}.")
+        return found
 
     def folder_key(self, ref: Ref, side: Side) -> str | None:
         """Return the key of a folder on `side`. None is the group library root."""
@@ -97,11 +97,9 @@ class Applier:
         """Return the key of an item on `side`."""
         if ref.side == side:
             return ref.key
-        for match in self.state.items:
-            if ref.side == "personal" and match.personal == ref.key and match.group:
-                return match.group[0]
-            if ref.side == "group" and ref.key in match.group:
-                return match.personal
+        match = match_with(self.state.items, ref.side, ref.key)
+        if match is not None and match.group:
+            return match.group[0] if side == "group" else match.personal
         raise ApiError(f"No {side} item matches {ref.side} item {ref.key}.")
 
     def _collections(self, side: Side, refs: list[Ref], keep: list[str]) -> list[str]:
@@ -131,17 +129,16 @@ class Applier:
 
     def _parent_of(self, side: Side, key: str) -> str | None:
         """Return the parent item of a child note read in the tree, or None."""
-        return next((i.key for i in self.trees[side].items.values() if key in i.notes), None)
+        parent = self.trees[side].note_parent(key)
+        return parent.key if parent is not None else None
 
     def _full(self, side: Side, key: str) -> dict[str, Any]:
         """Return the object as read, so an update is safe with patch or replace semantics."""
         item = self.trees[side].items.get(key)
         data = item.data if item is not None else None
         if data is None:
-            note = next(
-                (i.notes[key] for i in self.trees[side].items.values() if key in i.notes), None
-            )
-            data = note.data if note is not None else {}
+            parent = self.trees[side].note_parent(key)
+            data = parent.notes[key].data if parent is not None else {}
         return {k: v for k, v in data.items() if k != "dateModified"}
 
     def _folder_object(self, side: Side, key: str) -> dict[str, Any]:
@@ -306,19 +303,7 @@ class Applier:
 
     def _record_created_item(self, action: CreateItem, key: str) -> None:
         """Record the match of a new copy; a create again replaces the gone copy in its match."""
-        source = action.source.key
-        if action.side == "group":
-            for match in self.state.items:
-                if match.personal == source:
-                    match.group = [key, *(k for k in match.group if k != action.replaces)]
-                    return
-            self.state.items.append(ItemMatch(source, [key]))
-        else:
-            for match in self.state.items:
-                if source in match.group:
-                    match.personal = key
-                    return
-            self.state.items.append(ItemMatch(key, [source]))
+        record_copy(self.state.items, action.side, action.source.key, key, action.replaces)
 
     def _create_items(self, creates: list[CreateItem]) -> None:
         """Create the items in batches, each batch journaled before it is sent."""

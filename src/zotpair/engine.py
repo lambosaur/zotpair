@@ -52,7 +52,18 @@ from zotpair.plan import (
     UpdateItem,
     UpdateNote,
 )
-from zotpair.state import FolderSnap, ItemMatch, ItemSnap, KeyPair, PendingCreate, SideSnap, State
+from zotpair.state import (
+    FolderSnap,
+    ItemMatch,
+    ItemSnap,
+    KeyPair,
+    PendingCreate,
+    SideSnap,
+    State,
+    counterpart,
+    match_with,
+    record_copy,
+)
 from zotpair.yamlio import FlowMap
 
 # Fields that a new copy never takes from its source.
@@ -209,13 +220,9 @@ class Planner:
     # ---- helpers: folders, conflicts ----
 
     def _counterpart_folder(self, side: Side, key: str) -> str | None:
-        src, dst = self.trees[side], self.trees[other(side)]
-        if key == src.root:
-            return dst.root
-        for pair in self.plan.folders:
-            if getattr(pair, side) == key:
-                return str(getattr(pair, other(side)))
-        return None
+        if key == self.trees[side].root:
+            return self.trees[other(side)].root
+        return counterpart(self.plan.folders, side, key)
 
     def _folder_ref(self, side: Side, key: str) -> Ref:
         """Return the folder of the other side that matches a folder of this side.
@@ -664,14 +671,6 @@ class Planner:
             else:
                 self._recover_note(entry)
 
-    def _match_with(self, side: Side, key: str) -> ItemMatch | None:
-        for match in self.plan.items:
-            if (side == "personal" and match.personal == key) or (
-                side == "group" and key in match.group
-            ):
-                return match
-        return None
-
     def _recover_item(self, entry: PendingCreate) -> None:
         """Pair the copy of an item create, or of a create again that replaces a gone copy.
 
@@ -681,7 +680,7 @@ class Planner:
         side = entry.side
         src = other(side)
         source = self.trees[src].items.get(entry.source)  # None: deleted for good
-        match = self._match_with(src, entry.source)
+        match = match_with(self.plan.items, src, entry.source)
         held = [] if match is None else (match.group if side == "group" else [match.personal])
         # A matched source: recorded, unless a create again whose match still holds the gone copy.
         if match is not None and entry.replaces not in held:
@@ -689,7 +688,7 @@ class Planner:
         free = [
             item
             for key, item in sorted(self.trees[side].items.items())
-            if self._match_with(side, key) is None and in_tree(self.cfg, item)
+            if match_with(self.plan.items, side, key) is None and in_tree(self.cfg, item)
         ]
         copies = [
             item.key
@@ -706,16 +705,7 @@ class Planner:
             self._not_recovered(entry, in_tree(self.cfg, source))
             return
         copy = self.trees[side].items[copies[0]]
-        if match is None:
-            self.plan.items.append(
-                ItemMatch(entry.source, [copy.key])
-                if side == "group"
-                else ItemMatch(copy.key, [entry.source])
-            )
-        elif side == "group":  # the copy takes the place of the gone copy, as in the applier
-            match.group = [copy.key, *(k for k in match.group if k != entry.replaces)]
-        else:
-            match.personal = copy.key
+        record_copy(self.plan.items, side, entry.source, copy.key, entry.replaces)
         if item_content_hash(copy.data) == entry.content_hash:
             # The copy holds what was sent: that is the base of both items.
             bases: tuple[tuple[Item | None, Side, str], ...] = (
@@ -743,7 +733,7 @@ class Planner:
         src = other(side)
         if entry.parent is None or self._note_pair(src, entry.source) is not None:
             return  # recorded when Zotero answered
-        match = self._match_with(src, entry.parent)
+        match = match_with(self.plan.items, src, entry.parent)
         target_key = (
             None if match is None else (match.group[0] if side == "group" else match.personal)
         )
@@ -1326,9 +1316,7 @@ class Planner:
             return False
         dst = other(side)
         copy = getattr(pair, dst)
-        return copy not in items[dst].notes and any(
-            copy in item.notes for item in self.trees[dst].items.values()
-        )
+        return copy not in items[dst].notes and self.trees[dst].note_parent(copy) is not None
 
     def _note_base(self, side: Side, key: str, bases: dict[Side, dict[str, str]]) -> str | None:
         """Return the note hash at the last run, or the hash sent before a lost answer."""
@@ -1414,8 +1402,7 @@ class Planner:
         elif winner is not None:
             # The note moved to another item, or is gone: a new copy under this item.
             self.plan.notes.remove(pair)
-            parent_tree = self.trees[other(loser_side)]
-            parent = next((i for i in parent_tree.items.values() if winner.key in i.notes), None)
+            parent = self.trees[other(loser_side)].note_parent(winner.key)
             if parent is not None:
                 self._create_note(loser_side, winner, parent)
 
@@ -1515,7 +1502,7 @@ class Planner:
         self, p: Item, g: Item, conflict: Conflict, held: dict[Side, set[str]]
     ) -> None:
         """Apply a `same` choice. A second `same` for one item makes a duplicate, not a new pair."""
-        same_p = self._match_with("personal", p.key)
+        same_p = match_with(self.plan.items, "personal", p.key)
         if g.key in held["group"]:
             self.plan.applied.remove((conflict, "same"))
             self.plan.warnings.append(

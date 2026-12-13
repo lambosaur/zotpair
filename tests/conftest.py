@@ -19,7 +19,7 @@ from zotpair import config
 from zotpair.api import LocalApi
 from zotpair.errors import Exit, ZotpairError
 from zotpair.paths import write_private
-from zotpair.state import State
+from zotpair.state import State, match_with
 from zotpair.sync import Console, run_sync
 
 PERSONAL = "users/0"
@@ -90,17 +90,17 @@ class Env:
 
     def group_item(self, source: str) -> str:
         """Return the group key matched with a personal key."""
-        for match in self.state().items:
-            if match.personal == source:
-                return match.group[0]
-        raise KeyError(source)
+        match = match_with(self.state().items, "personal", source)
+        if match is None:
+            raise KeyError(source)
+        return match.group[0]
 
     def personal_item(self, source: str) -> str:
         """Return the personal key matched with a group key."""
-        for match in self.state().items:
-            if source in match.group:
-                return match.personal
-        raise KeyError(source)
+        match = match_with(self.state().items, "group", source)
+        if match is None:
+            raise KeyError(source)
+        return match.personal
 
 
 class MemoryKeyring(keyring.backend.KeyringBackend):

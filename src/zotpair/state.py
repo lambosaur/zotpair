@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from zotpair.errors import ConfigError
-from zotpair.model import SIDES, Side
+from zotpair.model import SIDES, Side, other
 from zotpair.paths import write_private
 
 SCHEMA = 1
@@ -28,6 +28,35 @@ class KeyPair:
 
     personal: str
     group: str
+
+
+def match_with(items: list[ItemMatch], side: Side, key: str) -> ItemMatch | None:
+    """Return the match that holds `key` on `side`, or None."""
+    for match in items:
+        if key == match.personal if side == "personal" else key in match.group:
+            return match
+    return None
+
+
+def counterpart(pairs: list[KeyPair], side: Side, key: str) -> str | None:
+    """Return the key paired with `key` of `side`, or None."""
+    for pair in pairs:
+        if getattr(pair, side) == key:
+            return str(getattr(pair, other(side)))
+    return None
+
+
+def record_copy(
+    items: list[ItemMatch], side: Side, source: str, key: str, replaces: str | None
+) -> None:
+    """Record a new copy `key` on `side` of `source`; a create again replaces the gone copy."""
+    match = match_with(items, other(side), source)
+    if match is None:
+        items.append(ItemMatch(source, [key]) if side == "group" else ItemMatch(key, [source]))
+    elif side == "group":
+        match.group = [key, *(k for k in match.group if k != replaces)]
+    else:
+        match.personal = key
 
 
 @dataclass

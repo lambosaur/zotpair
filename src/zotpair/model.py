@@ -227,3 +227,7 @@ class Tree:
     def is_tree_folder(self, key: str) -> bool:
         """Return True for the root and the subfolders of the tree."""
         return key == self.root or key in self.folders
+
+    def note_parent(self, key: str) -> Item | None:
+        """Return the item that holds the child note `key`, or None."""
+        return next((item for item in self.items.values() if key in item.notes), None)
