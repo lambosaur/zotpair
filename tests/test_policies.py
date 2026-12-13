@@ -128,6 +128,29 @@ def test_metadata_none(env: Env) -> None:
     assert zot.lib(PERSONAL).items[p]["publicationTitle"] == ""
 
 
+def test_fresh_match_fills_empty_fields_under_overwrite(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: overwrite")
+    zot = env.zot
+    first_sync(env)
+    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a", volume="3"))
+    g = zot.add_item(GROUP, [], **article("Alpha", DOI="10.1/a", pages="7"))
+    first_sync(env)  # matched by DOI: a new pair, no side wins, empty fields are filled both ways
+    assert zot.lib(GROUP).items[g]["volume"] == "3"
+    assert zot.lib(PERSONAL).items[p]["pages"] == "7"
+
+
+def test_metadata_none_still_syncs_note_text(env: Env) -> None:
+    env.configure("metadata_update: fill_empty", "metadata_update: none")
+    zot = env.zot
+    p = zot.add_item(
+        PERSONAL, [env.root], itemType="note", note="<p>plan</p>", tags=[{"tag": "shared:x"}]
+    )
+    first_sync(env)
+    zot.edit(PERSONAL, p, note="<p>plan v2</p>")
+    first_sync(env)
+    assert zot.lib(GROUP).items[env.group_item(p)]["note"] == "<p>plan v2</p>"
+
+
 def test_folders_ignore(env: Env) -> None:
     env.configure("folders: mirror", "folders: ignore")
     zot = env.zot

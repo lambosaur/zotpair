@@ -11,7 +11,8 @@ and the open points of `docs/zotero-local-api.md` against the Zotero app on your
 3. Store a key once: run `pixi run zotpair init <any pair>` in a terminal and click "Always Allow".
    Or set `ZOTPAIR_IT_KEY` to a key.
 4. Optional: set `ZOTPAIR_IT_COLLECTION` to the key or path of a personal collection,
-   so that `test_dry_run_reads_real_trees` reads your real trees (a dry run, nothing is written).
+   so that `test_dry_run_reads_real_trees` reads your real trees
+   (a dry run: nothing is written to Zotero).
 
 ## Run
 

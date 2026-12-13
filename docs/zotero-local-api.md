@@ -35,7 +35,7 @@ The upload facts stay here as facts about the local API.
 | `POST local/authorize` with `{"appName": ...}` shows Allow / Always Allow / Deny. The answer is `{"key", "remember"}`; `remember` is true only for Always Allow. Deny: 403. More than 5 requests a minute: 429. | `auth.py`   |
 | A key without `remember` is used up by its first write.                                                                                                                                                         | `auth.py`   |
 | Local versions count transactions of the local database; they differ from zotero.org versions.                                                                                                                  | `apply.py`  |
-| `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                     | `apply.py`  |
+| `Zotero-Write-Token` works, but Zotero forgets the tokens when it restarts.                                                                                                                                     | `api.py`    |
 | Only `imported_file` and `imported_url` attachments take a file upload.                                                                                                                                         | not used    |
 
 ## Open points

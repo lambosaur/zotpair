@@ -111,7 +111,7 @@ It writes `conflicts_<time>.yaml` in the folder of the pair.
 Set each `choice` in that file, then run `zotpair sync <pair> --execute` again.
 If you delete that file, the next run warns, plans again, and writes a new file:
 the choices of the deleted file are lost, and nothing else is.
-A dry run prints the conflicts and exits with 2, but writes no file.
+A dry run prints the conflicts and exits with 2, but writes no conflicts file.
 
 | Type               | Cause                                                                              | Options             |
 | ------------------ | ---------------------------------------------------------------------------------- | ------------------- |

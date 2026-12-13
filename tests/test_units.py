@@ -252,6 +252,9 @@ def test_unreadable_files_are_config_errors(tmp_path: Path) -> None:
     listed.write_text("[1, 2]")
     with pytest.raises(ConfigError, match="state.json"):
         State.load(listed)
+    listed.write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(ConfigError, match="state.json"):
+        State.load(listed)
     folder = tmp_path / "conflicts.yaml"
     folder.mkdir()
     session = Session(id="S", conflicts_file="conflicts.yaml")

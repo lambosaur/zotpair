@@ -473,7 +473,7 @@ def test_snapshot_entry_keys(env: Env) -> None:
     a = env.zot.add_item(PERSONAL, [env.root], title="Alpha", DOI="10.1/a")
     assert env.sync() == Exit.OK, env.output
     snap = json.loads((env.pair_dir / "state.json").read_text())["snapshot"]["personal"]["items"][a]
-    assert {"in_tree", "folders", "fields", "tags", "notes"} <= set(snap)
+    assert set(snap) == {"in_tree", "folders", "fields", "tags", "notes"}
 
 
 def test_verbose_only_after_the_command(

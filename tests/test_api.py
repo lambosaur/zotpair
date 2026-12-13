@@ -86,6 +86,19 @@ def test_unknown_index_is_api_error() -> None:
         api_with(handler).post_objects(Library.personal(), "items", [{"a": 1}, {"b": 2}])
 
 
+def test_create_carries_a_write_token() -> None:
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("Zotero-Write-Token"))
+        return httpx.Response(200, json={"successful": {"0": {"key": "A"}}})
+
+    api = api_with(handler)
+    api.post_objects(Library.personal(), "items", [{"title": "x"}], create=True)
+    api.post_objects(Library.personal(), "items", [{"key": "A", "version": 1}])
+    assert seen[0] is not None and len(seen[0]) == 32 and seen[1] is None
+
+
 def test_unchanged_not_counted_as_written(tmp_path: Path) -> None:
     from tests.test_guard import LIBS, guard, trees
     from zotpair.api import WriteResult

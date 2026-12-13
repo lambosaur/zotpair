@@ -233,9 +233,9 @@ class Planner:
         dst = other(side)
         if key in self.creating[side]:
             return Ref(side, key)
-        counterpart = self._counterpart_folder(side, key)
-        if counterpart is not None and self.trees[dst].is_tree_folder(counterpart):
-            return Ref(dst, counterpart)
+        found = self._counterpart_folder(side, key)
+        if found is not None and self.trees[dst].is_tree_folder(found):
+            return Ref(dst, found)
         return Ref(dst, self.trees[dst].root)
 
     def _map_folders(self, side: Side, keys: frozenset[str] | list[str]) -> list[Ref]:
@@ -249,14 +249,14 @@ class Planner:
             if key in self.creating[side]:
                 ref = Ref(side, key)
             else:
-                counterpart = self._counterpart_folder(side, key)
+                found = self._counterpart_folder(side, key)
                 if (
-                    counterpart is None
-                    or counterpart in self.deleting[dst]
-                    or not self.trees[dst].is_tree_folder(counterpart)
+                    found is None
+                    or found in self.deleting[dst]
+                    or not self.trees[dst].is_tree_folder(found)
                 ):
                     continue
-                ref = Ref(dst, counterpart)
+                ref = Ref(dst, found)
             if ref not in refs:
                 refs.append(ref)
         return refs or [root]
@@ -519,9 +519,9 @@ class Planner:
             return folder.parent if folder else None
         ref = move.parent
         while ref.side != side:
-            counterpart = self._counterpart_folder(ref.side, ref.key)
-            if counterpart is not None:
-                return counterpart
+            found = self._counterpart_folder(ref.side, ref.key)
+            if found is not None:
+                return found
             create = next(
                 (a for a in self.plan.actions if isinstance(a, CreateFolder) and a.source == ref),
                 None,

@@ -489,6 +489,8 @@ def test_lost_answer_on_create_again_no_duplicate(env: Env, gone: str, ids: dict
     first_sync(env)
     for prefix in (PERSONAL, GROUP):
         assert [i["title"] for i in zot.top_items(prefix).values()] == ["Beta"]
+    live = list(zot.top_items(GROUP))
+    assert [m.group for m in env.state().items] == [live]  # the gone copy left the match
     first_sync(env)
     assert "Plan: 0 writes." in env.output
 

@@ -33,7 +33,7 @@ class KeyPair:
 def match_with(items: list[ItemMatch], side: Side, key: str) -> ItemMatch | None:
     """Return the match that holds `key` on `side`, or None."""
     for match in items:
-        if key == match.personal if side == "personal" else key in match.group:
+        if (key == match.personal) if side == "personal" else (key in match.group):
             return match
     return None
 
@@ -169,7 +169,7 @@ class State:
             return cls()
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise ConfigError(f"Cannot read {path}: {exc}") from exc
         try:
             return cls.from_dict(json.loads(text))
