@@ -31,6 +31,16 @@ def pair_dir(name: str) -> Path:
     return home() / "pairs" / name
 
 
+def pair_config(name: str) -> Path:
+    """Return the path of `config.yaml` of an existing pair, or stop with exit code 1."""
+    path = pair_dir(name) / "config.yaml"
+    if not path.is_file():
+        raise ConfigError(
+            f'Pair "{name}" not found in {path.parent.parent}. Create it with `zotpair init {name}`.'
+        )
+    return path
+
+
 def ensure_dir(path: Path) -> Path:
     """Create a folder and its parents, and return it.
 

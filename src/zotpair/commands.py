@@ -8,7 +8,7 @@ from zotpair import config, conflicts
 from zotpair.api import Library, LocalApi
 from zotpair.auth import KeyStore, authorize
 from zotpair.errors import AuthorizationError, ConfigError, Exit, MissingError
-from zotpair.paths import ensure_dir, home, pair_dir, write_private
+from zotpair.paths import ensure_dir, home, pair_config, pair_dir, write_private
 from zotpair.state import State
 from zotpair.sync import Console
 from zotpair.tree import collection_paths
@@ -54,11 +54,7 @@ def init_pair(name: str, api: LocalApi, console: Console, choose: Choose) -> Exi
 
 def status(name: str, console: Console) -> Exit:
     """Print the state of a pair. Read files and the keyring; write nothing."""
-    folder = pair_dir(name)
-    if not (folder / "config.yaml").is_file():
-        raise ConfigError(
-            f'Pair "{name}" not found in {folder.parent}. Create it with `zotpair init {name}`.'
-        )
+    folder = pair_config(name).parent
     state = State.load(folder / "state.json")
     say = console.say
     say(f"Pair: {name} ({folder})")
@@ -70,7 +66,8 @@ def status(name: str, console: Console) -> Exit:
         detail = "file missing"
         if session.conflicts_file and path.is_file():
             try:
-                open_count, total = conflicts.count_open(path, session)
+                open_count = len(conflicts.read(path, session).open_entries)
+                total = len(session.conflicts)
                 detail = f"{open_count} open choices of {total}"
             except ConfigError as exc:
                 detail = f"cannot read: {exc}"

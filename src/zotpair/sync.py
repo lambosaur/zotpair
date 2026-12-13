@@ -29,7 +29,7 @@ from zotpair.guard import WriteGuard
 from zotpair.lock import PairLock
 from zotpair.logs import RunLog
 from zotpair.model import GROUP_ROOT, SIDES, Side, Tree, other
-from zotpair.paths import home, iso, pair_dir, stamp
+from zotpair.paths import home, iso, pair_config, stamp
 from zotpair.plan import Conflict, Plan
 from zotpair.state import ConflictRecord, Session, State
 from zotpair.tree import read_tree, resolve_collection
@@ -61,9 +61,8 @@ class Pair:
         return self.folder / "config.yaml"
 
 
-def resolve_pair(api: LocalApi, name: str, folder: Path, cfg: Config) -> Pair:
+def resolve_pair(api: LocalApi, name: str, config_path: Path, cfg: Config) -> Pair:
     """Find the personal collection and the group, or stop with exit code 5."""
-    config_path = folder / "config.yaml"
     personal = Library.personal()
     collections = api.collections(personal)
     proot = resolve_collection(
@@ -88,7 +87,7 @@ def resolve_pair(api: LocalApi, name: str, folder: Path, cfg: Config) -> Pair:
         groot = GROUP_ROOT
     return Pair(
         name=name,
-        folder=folder,
+        folder=config_path.parent,
         cfg=cfg,
         libraries={"personal": personal, "group": group},
         roots={"personal": proot, "group": groot},
@@ -211,16 +210,13 @@ def _record_failure(
 
 
 def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exit:
-    folder = pair_dir(name)
-    if not (folder / "config.yaml").is_file():
-        raise ConfigError(
-            f'Pair "{name}" not found in {folder.parent}. Create it with `zotpair init {name}`.'
-        )
+    config_path = pair_config(name)
+    folder = config_path.parent
     lock = PairLock(folder / "state.lock")
     with lock:
         if lock.stale:
             console.say(f"Warning: {lock.stale}")
-        cfg = load(folder / "config.yaml")
+        cfg = load(config_path)
         state_path = folder / "state.json"
         state = State.load(state_path)
         if state.last_run:
@@ -243,7 +239,7 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
                     "Open the right Zotero profile, "
                     "or move the state file away to start the pair again."
                 )
-            pair = resolve_pair(api, name, folder, cfg)
+            pair = resolve_pair(api, name, config_path, cfg)
             return _run(pair, state, state_path, execute, api, console, log, run, server_id)
         # A stop on conflicts records its own last_run; a rejected key is retried by run_sync.
         except (ConflictsOpen, KeyRejected) as exc:

@@ -137,8 +137,3 @@ def read(path: Path, session: Session) -> Choices:
             "Restore them; change only the choice fields."
         )
     return result
-
-
-def count_open(path: Path, session: Session) -> tuple[int, int]:
-    """Return (open choices, conflicts) of the conflicts file, with the rules of `read`."""
-    return len(read(path, session).open_entries), len(session.conflicts)
