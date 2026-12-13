@@ -35,7 +35,6 @@ zotpair = { path = ".", editable = true }
 [tasks]
 setup-hooks = "pre-commit install"
 hooks = "pre-commit run --all-files"
-format = { depends-on = ["hooks"] }
 types = "mypy"
 test = "pytest"
 check = { depends-on = ["hooks", "types", "test"] }

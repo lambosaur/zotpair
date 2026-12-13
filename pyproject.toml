@@ -25,9 +25,6 @@ zotpair = "zotpair.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-zotpair = ["py.typed"]
-
 # The version comes from the latest git tag (vX.Y.Z).
 [tool.setuptools_scm]
 version_file = "src/zotpair/_version.py"
