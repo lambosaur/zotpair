@@ -34,9 +34,29 @@ def _wait() -> None:
     _prompt("Press Enter to continue", default="", show_default=False)
 
 
+# Colour by the first word of a line; click drops the codes when stdout is not a terminal.
+_COLORS = {
+    "Warning:": "yellow",
+    "Error:": "red",
+    "Internal error:": "red",
+    "Note:": "cyan",
+    "Done:": "green",
+}
+
+
+def style(line: str) -> str:
+    """Return the line with the colour of its kind: warnings yellow, errors red, the plan bold."""
+    for prefix, color in _COLORS.items():
+        if line.startswith(prefix):
+            return click.style(line, fg=color)
+    if line.startswith("Plan:"):
+        return click.style(line, bold=True)
+    return line
+
+
 def _console() -> Console:
     return Console(
-        say=click.echo,
+        say=lambda line: click.echo(style(line)),
         interactive=sys.stdin.isatty(),
         wait=_wait,
     )
@@ -59,7 +79,7 @@ def _run(verbose: bool, action: Callable[[Console], Exit]) -> int:
     except ZotpairError as exc:
         if verbose and isinstance(exc, InternalError) and exc.__cause__ is not None:
             click.echo("".join(traceback.format_exception(exc.__cause__)), err=True, nl=False)
-        click.echo(f"Error: {exc}", err=True)
+        click.echo(style(f"Error: {exc}"), err=True)
         return int(exc.exit_code)
     except KeyboardInterrupt:
         click.echo("Interrupted.", err=True)
@@ -67,7 +87,7 @@ def _run(verbose: bool, action: Callable[[Console], Exit]) -> int:
     except Exception as exc:  # noqa: BLE001 - the last net: a message and exit 1, not a traceback
         if verbose:
             click.echo(traceback.format_exc(), err=True, nl=False)
-        click.echo(f"Internal error: {type(exc).__name__}: {exc}", err=True)
+        click.echo(style(f"Internal error: {type(exc).__name__}: {exc}"), err=True)
         return int(Exit.ERROR)
 
 

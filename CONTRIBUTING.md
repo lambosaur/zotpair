@@ -2,10 +2,10 @@
 
 ## Two ways to have zotpair on a machine
 
-| Use                     | Command                           | Where the code comes from                                    |
-| ----------------------- | --------------------------------- | ------------------------------------------------------------ |
-| Real syncs (also yours) | `uv tool install ...@vX.Y.Z`      | A release tag (none yet, see README), in its own environment |
-| Development and tests   | `make setup`, then `pixi run ...` | This working tree, installed in editable mode                |
+| Use                     | Command                           | Where the code comes from                     |
+| ----------------------- | --------------------------------- | --------------------------------------------- |
+| Real syncs (also yours) | `uv tool install ...@vX.Y.Z`      | A release tag, in its own environment         |
+| Development and tests   | `make setup`, then `pixi run ...` | This working tree, installed in editable mode |
 
 Keep them apart.
 A scheduled sync must not run half-finished code from your working tree.
