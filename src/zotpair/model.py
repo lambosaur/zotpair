@@ -25,6 +25,7 @@ NOT_METADATA = {
     "dateModified",
     "deleted",
     "citationKey",
+    "inPublications",  # My Publications exists only in a personal library
     "parentItem",
     "note",
     "linkMode",

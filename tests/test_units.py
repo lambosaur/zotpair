@@ -10,7 +10,7 @@ from zotpair import config, conflicts, logs
 from zotpair.errors import ConfigError
 from zotpair.identifiers import Identifiers, compare, norm_doi, norm_isbns, norm_url
 from zotpair.matching import match_items
-from zotpair.model import strip_citation_key
+from zotpair.model import item_content_hash, strip_citation_key
 from zotpair.state import ConflictRecord, ItemMatch, Session, State
 
 
@@ -263,3 +263,8 @@ def test_render_parses_to_defaults(tmp_path: Path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text(config.render("ABCDEFGH", "x", 5, "g"))
     assert config.load(path) == config.Config(personal_collection="ABCDEFGH", group_id=5)
+
+
+def test_in_publications_is_not_content() -> None:
+    article = {"itemType": "journalArticle", "title": "A"}
+    assert item_content_hash({**article, "inPublications": False}) == item_content_hash(article)
