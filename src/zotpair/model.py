@@ -74,6 +74,11 @@ def tag_names(data: dict[str, Any]) -> list[str]:
     return [str(t["tag"]) for t in data.get("tags") or []]
 
 
+def has_prefixed_tag(data: dict[str, Any], prefix: str) -> bool:
+    """Return True if an item or note carries a tag that starts with the prefix."""
+    return any(t.startswith(prefix) for t in tag_names(data))
+
+
 def prefixed(names: list[str], prefix: str) -> list[str]:
     """Return the sorted tag names that start with the prefix."""
     return sorted({n for n in names if n.startswith(prefix)})

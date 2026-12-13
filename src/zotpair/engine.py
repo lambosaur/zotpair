@@ -25,6 +25,7 @@ from zotpair.model import (
     Side,
     Tree,
     citation_key_lines,
+    has_prefixed_tag,
     is_empty,
     item_content_hash,
     merge_tags,
@@ -69,6 +70,11 @@ _NOT_COPIED = {
 }
 _MAX_MERGE_CHAIN = 20
 _SIMILAR = 0.8  # minimum text similarity to take an edited note as the lost copy
+
+
+def _folder_fingerprint(pair: KeyPair) -> str:
+    """Return the key under which the choice for a folder conflict is stored and read."""
+    return f"folder:{pair.personal}:{pair.group}"
 
 
 def _same(a: object, b: object) -> bool:
@@ -154,9 +160,7 @@ class Planner:
 
     def _shared_note(self, note: Note) -> bool:
         """Return True for a note that crosses: not trashed, with a tag of the note prefix."""
-        return not note.trashed and any(
-            t.startswith(self.cfg.note_tag_prefix) for t in tag_names(note.data)
-        )
+        return not note.trashed and has_prefixed_tag(note.data, self.cfg.note_tag_prefix)
 
     def eligible(self, item: Item) -> bool:
         """Return True for an item type that crosses, and for a standalone note that is shared."""
@@ -165,7 +169,7 @@ class Planner:
         if self.cfg.item_types is not None and item.item_type not in self.cfg.item_types:
             return False
         if item.item_type == "note":
-            return any(t.startswith(self.cfg.note_tag_prefix) for t in tag_names(item.data))
+            return has_prefixed_tag(item.data, self.cfg.note_tag_prefix)
         return True
 
     def in_tree(self, item: Item | None) -> bool:
@@ -275,33 +279,31 @@ class Planner:
 
     def set_folders(self, side: Side, item: Item, refs: list[Ref], why: str) -> None:
         """Plan new tree folders for an item, keeping its collections outside the tree."""
-        tree = self.trees[side]
         action = self.update(side, item)
         action.folders = refs
-        action.keep_collections = [
+        action.keep_collections = self._outside_tree(side, item)
+        action.changes.append(why)
+
+    def _outside_tree(self, side: Side, item: Item) -> list[str]:
+        """Return the collections of an item that are neither tree nor review folders: they stay."""
+        tree = self.trees[side]
+        return [
             c
             for c in item.data.get("collections") or []
             if not tree.is_tree_folder(c) and c not in tree.review_keys
         ]
-        action.changes.append(why)
 
     def review(self, side: Side, item: Item, reason: str) -> None:
         """Plan the move of an item to the review folder of its side."""
         if item.key in self.reviewed[side]:
             return
         self.reviewed[side].add(item.key)
-        tree = self.trees[side]
-        keep = [
-            c
-            for c in item.data.get("collections") or []
-            if not tree.is_tree_folder(c) and c not in tree.review_keys
-        ]
         self.plan.actions.append(
             ReviewItem(
                 side=side,
                 key=item.key,
                 version=item.version,
-                keep_collections=keep,
+                keep_collections=self._outside_tree(side, item),
                 title=item.title,
                 reason=reason,
             )
@@ -327,7 +329,7 @@ class Planner:
                 assert live is not None  # noqa: S101 - one of the two exists
                 base = bg if pf is None else bp
                 changed = base is not None and (live.name != base.name or live.parent != base.parent)
-                chosen = self.choices.get(f"folder:{pair.personal}:{pair.group}")
+                chosen = self.choices.get(_folder_fingerprint(pair))
                 if changed or chosen == live_side:
                     cause = "deleted on one side, changed on the other"
                     self._folder_conflict(pair, live_side, live, cause)
@@ -432,7 +434,7 @@ class Planner:
             info[side] = entry
         conflict = Conflict(
             type="folder",
-            fingerprint=f"folder:{pair.personal}:{pair.group}",
+            fingerprint=_folder_fingerprint(pair),
             personal=info["personal"],
             group=info["group"],
             options=("personal", "group"),
@@ -1132,20 +1134,14 @@ class Planner:
                     continue
             fill_g = p_ch and not is_empty(pv) and name in g.data and is_empty(gv)
             fill_p = g_ch and not is_empty(gv) and name in p.data and is_empty(pv)
-            if policy == "fill_empty" and not text or fresh and not text:
+            if fresh or (policy == "fill_empty" and not text):
                 # fill_empty, and any policy on a new match: copy only into empty fields
-                # (never a conflict).
+                # (never a conflict); the note text of a new match asks when both sides have one.
                 if fill_g:
                     self._write_field("group", g, name, pv)
                 elif fill_p:
                     self._write_field("personal", p, name, gv)
-            elif fresh:
-                # Note text of a new match: fill an empty side, else ask.
-                if fill_g:
-                    self._write_field("group", g, name, pv)
-                elif fill_p:
-                    self._write_field("personal", p, name, gv)
-                else:
+                elif fresh and text:
                     self._content_conflict(p, g, name, pv, gv)
             elif p_ch and not g_ch and name in g.data:
                 self._write_field("group", g, name, pv)

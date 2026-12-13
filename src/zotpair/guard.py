@@ -11,7 +11,7 @@ from typing import Any
 from zotpair.api import Library
 from zotpair.config import Config
 from zotpair.errors import WriteGuardError
-from zotpair.model import GROUP_ROOT, NEVER_CROSS, SIDES, Side, Tree, tag_names
+from zotpair.model import GROUP_ROOT, NEVER_CROSS, SIDES, Side, Tree, has_prefixed_tag
 from zotpair.state import ItemMatch, KeyPair
 
 
@@ -48,7 +48,7 @@ class WriteGuard:
         prefix = cfg.note_tag_prefix
 
         def shared(data: dict[str, Any]) -> bool:
-            return any(t.startswith(prefix) for t in tag_names(data))
+            return has_prefixed_tag(data, prefix)
 
         for side in SIDES:
             tree = trees[side]
