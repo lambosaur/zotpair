@@ -1,0 +1,14 @@
+{
+  // Tracked deliberately: the Workspace Config+ extension merges it with settings.local.json.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.pixi/envs/default/bin/python",
+  "ruff.path": ["${workspaceFolder}/.pixi/envs/default/bin/ruff"],
+  "python.analysis.typeCheckingMode": "basic",
+  "python.useEnvironmentsExtension": false,
+  "[markdown]": {
+    "editor.wordWrap": "off",
+    "editor.codeActionsOnSave": { "source.fixAll.rumdl": "explicit" }
+  },
+  "rumdl.server.path": ".pixi/envs/default/bin/rumdl",
+  "typos.path": ".pixi/envs/default/bin/typos-lsp",
+  "yaml.schemaStore.enable": false
+}

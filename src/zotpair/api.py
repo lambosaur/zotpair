@@ -1,0 +1,301 @@
+"""Client of the Zotero local API (`http://localhost:23119/api/`), Zotero 10 or later.
+
+zotpair sends every request to this address only. See docs/zotero-local-api.md for the facts
+that this client relies on, and which of them were checked against Zotero 10.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from zotpair.errors import (
+    ApiError,
+    AuthorizationError,
+    KeyRejected,
+    ZoteroUnavailable,
+)
+from zotpair.model import Side
+
+BASE_URL = "http://localhost:23119/api/"
+BATCH = 50  # objects per write request, and keys per read by key
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+log = logging.getLogger("zotpair.api")
+
+
+@dataclass(frozen=True)
+class Library:
+    """One library on the local API: `users/0` or `groups/<id>`."""
+
+    side: Side
+    prefix: str
+
+    @classmethod
+    def personal(cls) -> Library:
+        """Return the personal library."""
+        return cls("personal", "users/0")
+
+    @classmethod
+    def group(cls, group_id: int) -> Library:
+        """Return a group library."""
+        return cls("group", f"groups/{group_id}")
+
+
+@dataclass
+class WriteResult:
+    """The result of one multi-object write."""
+
+    successful: dict[int, dict[str, Any]] = field(default_factory=dict)
+    unchanged: dict[int, str] = field(default_factory=dict)
+    failed: dict[int, dict[str, Any]] = field(default_factory=dict)  # index -> {code, message}
+    library_version: int | None = None
+
+
+def _write_token() -> str:
+    """Return a new `Zotero-Write-Token`: 32 hexadecimal characters."""
+    return uuid.uuid4().hex
+
+
+class LocalApi:
+    """Read and write through the local API of the running Zotero app."""
+
+    def __init__(self, client: httpx.Client | None = None) -> None:
+        # trust_env=False: no proxy from the environment, so the key never leaves localhost.
+        self.client = client or httpx.Client(base_url=BASE_URL, timeout=60.0, trust_env=False)
+        self.server_id: str | None = None
+        self.key: str | None = None
+        self.versions: dict[str, str] = {}  # Zotero app and schema versions, for the logs
+
+    # ---- requests and reads ----
+
+    def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:  # noqa: ANN401
+        headers = {"Zotero-API-Version": "3", **kwargs.pop("headers", {})}
+        try:
+            response = self.client.request(method, path, headers=headers, **kwargs)
+        except httpx.TransportError as exc:
+            connected = not isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout)
+            if method != "GET" and connected:
+                raise ZoteroUnavailable(
+                    f"zotpair lost the answer to a write ({exc.__class__.__name__}); "
+                    "Zotero may have applied it. Run the sync again: zotpair finds the items "
+                    "and notes it created."
+                ) from exc
+            if connected:
+                raise ZoteroUnavailable(
+                    f"Zotero stopped answering ({exc.__class__.__name__}). It may be busy with a "
+                    "large library: run the sync again."
+                ) from exc
+            raise ZoteroUnavailable(
+                f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
+                "Start the Zotero app, and check Settings > Advanced > "
+                '"Allow other applications on this computer to communicate with Zotero".'
+            ) from exc
+        log.debug("%s %s -> %s", method, path, response.status_code)
+        return response
+
+    def ping(self) -> str:
+        """Check that Zotero 10 or later answers, and return its `Zotero-Server-ID`."""
+        response = self._send("GET", "")
+        server_id = response.headers.get("Zotero-Server-ID")
+        version = response.headers.get("X-Zotero-Version", "unknown")
+        if response.status_code == 403:
+            raise ZoteroUnavailable(
+                f"Zotero (version {version}) answered 403: its local API is turned off. "
+                "Turn on Zotero > Settings > Advanced > "
+                '"Allow other applications on this computer to communicate with Zotero".'
+            )
+        if response.status_code != 200:
+            raise ZoteroUnavailable(
+                f"Zotero (version {version}) answered HTTP {response.status_code} at {BASE_URL}."
+            )
+        if not server_id:
+            raise ZoteroUnavailable(
+                f"The Zotero app (version {version}) has no local API with write support. "
+                "zotpair needs Zotero 10 or later."
+            )
+        self.server_id = str(server_id)
+        self.versions = {
+            "zotero": version,
+            "schema": response.headers.get("Zotero-Schema-Version", "unknown"),
+        }
+        return self.server_id
+
+    def get_json(self, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        """GET a list resource, and follow `Link: rel="next"` if the response has one."""
+        results: list[dict[str, Any]] = []
+        url: str | None = path
+        query: dict[str, str] | None = params
+        while url is not None:
+            response = self._send("GET", url, params=query)
+            if response.status_code == 404:
+                raise ApiError(
+                    f"Not found in Zotero: {path} (HTTP 404). An object may have been deleted "
+                    "during the run: run the sync again."
+                )
+            if response.status_code != 200:
+                raise ApiError(
+                    f"GET {path} returned HTTP {response.status_code}: {response.text[:200]}"
+                )
+            data = response.json()
+            if not isinstance(data, list):
+                raise ApiError(f"GET {path} returned an object, not a list.")
+            results.extend(data)
+            url = response.links.get("next", {}).get("url")
+            query = None
+            if url is not None and urlparse(url).hostname not in LOCAL_HOSTS:
+                raise ApiError(f"GET {path}: the next page is not on localhost ({url}).")
+        return results
+
+    def groups(self) -> list[dict[str, Any]]:
+        """Return the groups of the user."""
+        return self.get_json("users/0/groups")
+
+    def item_types(self) -> set[str]:
+        """Return the item types that this Zotero knows."""
+        return {str(t["itemType"]) for t in self.get_json("itemTypes")}
+
+    def collections(self, lib: Library) -> list[dict[str, Any]]:
+        """Return all collections of a library."""
+        return self.get_json(f"{lib.prefix}/collections")
+
+    def collection_items(self, lib: Library, key: str) -> list[dict[str, Any]]:
+        """Return the items of one collection, with child items and trashed items."""
+        return self.get_json(f"{lib.prefix}/collections/{key}/items", {"includeTrashed": "1"})
+
+    def library_items(self, lib: Library) -> list[dict[str, Any]]:
+        """Return all items of a library, with child items and trashed items."""
+        return self.get_json(f"{lib.prefix}/items", {"includeTrashed": "1"})
+
+    def items_by_key(self, lib: Library, keys: list[str]) -> list[dict[str, Any]]:
+        """Return the items with these keys, trashed ones included. Missing keys are left out.
+
+        `items?itemKey=...` ignores `includeTrashed` (Zotero 10.0.9) and also returns children,
+        so the keys it does not return are read one by one: `items/<key>` returns trashed items.
+        """
+        found: list[dict[str, Any]] = []
+        for start in range(0, len(keys), BATCH):
+            chunk = keys[start : start + BATCH]
+            found.extend(
+                self.get_json(
+                    f"{lib.prefix}/items", {"itemKey": ",".join(chunk), "includeTrashed": "1"}
+                )
+            )
+        seen = {obj["key"] for obj in found}
+        for key in keys:
+            if key in seen:
+                continue
+            response = self._send("GET", f"{lib.prefix}/items/{key}")
+            if response.status_code == 404:
+                continue  # deleted for good
+            if response.status_code != 200:
+                raise ApiError(f"GET {lib.prefix}/items/{key} returned HTTP {response.status_code}.")
+            found.append(response.json())
+        return found
+
+    def children(self, lib: Library, key: str) -> list[dict[str, Any]]:
+        """Return the child items (notes, attachments) of an item, trashed ones included."""
+        return self.get_json(f"{lib.prefix}/items/{key}/children", {"includeTrashed": "1"})
+
+    # ---- authorization ----
+
+    def authorize(self, app_name: str) -> dict[str, Any]:
+        """Ask Zotero for a write key. Zotero shows the Allow / Always Allow / Deny dialog."""
+        if self.server_id is None:
+            self.ping()
+        assert self.server_id is not None  # noqa: S101 - set by ping
+        response = self._send(
+            "POST",
+            "local/authorize",
+            json={"appName": app_name},
+            headers={"Zotero-Server-ID": self.server_id},
+            timeout=None,  # the user answers the dialog
+        )
+        if response.status_code == 403:
+            raise AuthorizationError("Zotero authorization denied. Nothing was written.")
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "60")
+            raise AuthorizationError(f"Too many authorization requests. Wait {wait} seconds.")
+        if response.status_code != 200:
+            raise ApiError(
+                f"Authorization returned HTTP {response.status_code}: {response.text[:200]}"
+            )
+        result: dict[str, Any] = response.json()
+        return result
+
+    # ---- writes ----
+
+    def _write_headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        if self.key is None or self.server_id is None:
+            raise ApiError("A write needs the local key and the Zotero-Server-ID.")
+        return {"Zotero-API-Key": self.key, "Zotero-Server-ID": self.server_id, **(extra or {})}
+
+    def _check_write(self, response: httpx.Response, what: str) -> None:
+        if response.status_code == 401:
+            raise KeyRejected(
+                "Zotero rejected the stored local key. Run the sync again in a terminal: "
+                "zotpair deletes the key and asks Zotero for a new one."
+            )
+        if response.status_code == 412:
+            raise ApiError(
+                f"{what}: the object changed in Zotero after zotpair read it. "
+                "Nothing more was written. Run the sync again."
+            )
+        if response.status_code >= 300:
+            raise ApiError(f"{what} returned HTTP {response.status_code}: {response.text[:300]}")
+
+    def post_objects(
+        self, lib: Library, kind: str, objects: list[dict[str, Any]], create: bool = False
+    ) -> WriteResult:
+        """Create or update up to 50 items or collections. Updates carry `key` and `version`.
+
+        A create carries a fresh `Zotero-Write-Token`, so Zotero applies it once.
+
+        Zotero writes the valid objects of a batch and reports the others in `failed`:
+        the caller records the successful ones before it stops on a failure.
+        """
+        if not objects:
+            return WriteResult()
+        if len(objects) > BATCH:
+            raise ValueError("too many objects in one write")
+        headers = self._write_headers()
+        if create:
+            headers["Zotero-Write-Token"] = _write_token()
+        response = self._send("POST", f"{lib.prefix}/{kind}", json=objects, headers=headers)
+        self._check_write(response, f"Write of {len(objects)} {kind} in {lib.prefix}")
+        body = response.json()
+        version_header = response.headers.get("Last-Modified-Version")
+        result = WriteResult(library_version=int(version_header) if version_header else None)
+        for index, value in (body.get("successful") or {}).items():
+            result.successful[int(index)] = value
+        for index, key in (body.get("success") or {}).items():
+            result.successful.setdefault(int(index), {"key": key})
+        for index, key in (body.get("unchanged") or {}).items():
+            result.unchanged[int(index)] = key
+        for index, info in (body.get("failed") or {}).items():
+            result.failed[int(index)] = info
+        answered = set(result.successful) | set(result.unchanged) | set(result.failed)
+        missing = [i for i in range(len(objects)) if i not in answered]
+        if missing:
+            raise ApiError(
+                f"Zotero's answer to a write of {len(objects)} {kind} in {lib.prefix} "
+                f"gives no result for objects {missing}. Run the sync again."
+            )
+        return result
+
+    def delete_collection(self, lib: Library, key: str, version: int) -> bool:
+        """Delete one collection, if its version is unchanged. Its items stay in the library.
+
+        Zotero deletes the subcollections too. Return False if the collection was already gone.
+        """
+        headers = self._write_headers({"If-Unmodified-Since-Version": str(version)})
+        response = self._send("DELETE", f"{lib.prefix}/collections/{key}", headers=headers)
+        if response.status_code == 404:
+            return False
+        self._check_write(response, f"Delete of collection {key} in {lib.prefix}")
+        return True

@@ -1,0 +1,103 @@
+# Every hook is local and runs through pixi, so tool versions come from pixi.toml and pixi.lock.
+# `make setup` installs these hooks.
+# Agents must never commit or push with --no-verify.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+minimum_pre_commit_version: "3.2.0"
+exclude: ^\.pixi/
+
+repos:
+  - repo: local
+    hooks:
+      # --- pre-commit: fast checks; formatters change files ---
+      - id: ruff-check
+        name: ruff check
+        entry: pixi run ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: pixi run ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: rumdl-fmt
+        name: rumdl fmt (Markdown, one sentence per line)
+        entry: pixi run rumdl fmt
+        language: system
+        types: [markdown]
+      - id: rumdl-check
+        name: rumdl check (Markdown lint)
+        entry: pixi run rumdl check
+        language: system
+        types: [markdown]
+      - id: typos
+        name: typos
+        entry: pixi run typos
+        language: system
+        types: [text]
+        exclude: (^tests/data/|pixi\.lock$)
+      - id: taplo-format
+        name: taplo format
+        entry: pixi run taplo format
+        language: system
+        types: [toml]
+      - id: taplo-lint
+        name: taplo lint
+        entry: pixi run taplo lint
+        language: system
+        types: [toml]
+      - id: yamllint
+        name: yamllint
+        entry: pixi run yamllint
+        language: system
+        types: [yaml]
+      - id: shellcheck
+        name: shellcheck
+        entry: pixi run shellcheck -x
+        language: system
+        types: [shell]
+      - id: actionlint
+        name: actionlint
+        entry: pixi run actionlint
+        language: system
+        files: ^\.github/workflows/
+      - id: trailing-whitespace
+        name: trailing whitespace
+        entry: pixi run trailing-whitespace-fixer
+        language: system
+        types: [text]
+        exclude: pixi\.lock$
+      - id: end-of-file
+        name: end of file
+        entry: pixi run end-of-file-fixer
+        language: system
+        types: [text]
+        exclude: pixi\.lock$
+      - id: mixed-line-ending
+        name: mixed line ending
+        entry: pixi run mixed-line-ending --fix=lf
+        language: system
+        types: [text]
+        exclude: pixi\.lock$
+      - id: large-files
+        name: files under 1 MB
+        entry: pixi run check-added-large-files --maxkb=1000
+        language: system
+      - id: case-conflict
+        name: case conflict
+        entry: pixi run check-case-conflict
+        language: system
+      - id: private-key
+        name: private key
+        entry: pixi run detect-private-key
+        language: system
+        types: [text]
+
+      # --- pre-push: the full check ---
+      - id: check-all
+        name: pixi run check (full)
+        entry: pixi run check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

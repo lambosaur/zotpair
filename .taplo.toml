@@ -1,0 +1,9 @@
+include = ["*.toml", "**/*.toml"]
+exclude = [".pixi/**"]
+
+# Schema validation off: taplo would fetch an online schema catalog, which fails offline.
+[schema]
+enabled = false
+
+[formatting]
+column_width = 100
