@@ -1,4 +1,4 @@
-"""Locations of the files of zotpair, private file writes, and time stamps (spec section 4)."""
+"""Locations of the files of zotpair, private file writes, and time stamps."""
 
 from __future__ import annotations
 

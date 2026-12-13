@@ -1,4 +1,4 @@
-"""The local key: authorization, storage and use (spec section 3.2).
+"""The local key: authorization, storage and use: the key is asked for once and stored.
 
 The key is never printed, logged or sent anywhere other than localhost.
 """

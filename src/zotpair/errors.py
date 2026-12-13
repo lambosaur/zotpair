@@ -1,4 +1,4 @@
-"""Errors that stop a run, and the exit code of each (spec section 5.1)."""
+"""Errors that stop a run, and the exit code of each."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class ConfigError(ZotpairError):
 
 
 class WriteGuardError(ZotpairError):
-    """A write targets an object outside the pair (spec section 3.3)."""
+    """A write targets an object outside the pair."""
 
 
 class ApiError(ZotpairError):
@@ -40,7 +40,7 @@ class ApiError(ZotpairError):
 
 
 class UnresolvedRef(ApiError):
-    """A folder or item of the other side has no counterpart yet."""
+    """A folder of the other side has no counterpart yet."""
 
 
 class KeyRejected(ZotpairError):

@@ -1,4 +1,4 @@
-"""The steps of `zotpair sync` (spec section 6.1)."""
+"""The steps of `zotpair sync`."""
 
 from __future__ import annotations
 
@@ -402,7 +402,7 @@ def _run(
             if state.session.conflicts_file:
                 done_file = pair.folder / state.session.conflicts_file
             state.session = None
-        # Plan warnings (owner decision R2-50) show in `status`, but exit 0: nothing is left to do.
+        # Plan warnings show in `status`, but exit 0: nothing is left to do.
         warnings = len(plan.warnings)
         result = "warnings" if warnings else "ok"
         state.last_run = {"time": iso(), "result": result, "written": written}

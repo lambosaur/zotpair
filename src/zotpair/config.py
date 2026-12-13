@@ -1,4 +1,4 @@
-"""The `config.yaml` of a pair: defaults, validation and the file that `init` writes (spec 4.1)."""
+"""The `config.yaml` of a pair: defaults, validation and the file that `init` writes."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The lock file of a pair: one run at a time (spec section 4.3).
+"""The lock file of a pair: one run at a time.
 
 The operating system holds the lock (`fcntl.flock`, Linux and macOS, local file systems):
 a run that ends or crashes frees it, so a stale lock never blocks and two runs never race.
@@ -20,7 +20,7 @@ _ATTEMPTS = 5
 
 
 def _describe(fd: int) -> str:
-    """Return "process <pid>, started <time>" from the content of a lock file, or ""."""
+    """Return "process <pid>, started <time>" from a lock file, "unreadable content", or ""."""
     os.lseek(fd, 0, os.SEEK_SET)
     raw = os.read(fd, 4096)
     if not raw.strip():

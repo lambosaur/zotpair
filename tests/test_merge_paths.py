@@ -136,7 +136,7 @@ def test_personal_tag_crosses_in_merge_run(env: Env, seen: bool) -> None:
 
 
 def test_group_merge_into_unseen_item_leaves_personal_unchanged(env: Env) -> None:
-    # Spec case 6: the kept item is the merging side's change, not an edit to copy (ledger Task 14).
+    # The kept item is the merging side's change, not an edit to copy.
     zot = env.zot
     p, g1 = matched_pair(env, tags=[{"tag": "shared:x"}])
     tags = [{"tag": "shared:x"}, {"tag": "shared:g2"}]

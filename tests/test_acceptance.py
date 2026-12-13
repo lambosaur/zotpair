@@ -1,4 +1,4 @@
-"""The acceptance cases of spec section 10, against the fake local API. One test per case."""
+"""The acceptance cases of the owner's specification, against the fake local API: one test each."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def versions(zot: FakeZotero) -> tuple[int, int]:
     return zot.lib(PERSONAL).version, zot.lib(GROUP).version
 
 
-# 1
+# 1: first run pushes items folders not pdfs
 def test_first_run_pushes_items_folders_not_pdfs(env: Env) -> None:
     zot = env.zot
     a = zot.add_item(
@@ -77,7 +77,7 @@ def test_first_run_pushes_items_folders_not_pdfs(env: Env) -> None:
     assert "Plan: 0 writes." in env.output, env.output
 
 
-# 2
+# 2: collaborator item in group subfolder
 def test_collaborator_item_in_group_subfolder(env: Env) -> None:
     zot = env.zot
     zot.add_item(PERSONAL, [env.folders["models"]], **article("Seed", DOI="10.1/s"))
@@ -91,7 +91,7 @@ def test_collaborator_item_in_group_subfolder(env: Env) -> None:
     assert zot.children(PERSONAL, p, "attachment") == []
 
 
-# 3
+# 3: move inside tree
 def test_move_inside_tree(env: Env) -> None:
     zot = env.zot
     b = zot.add_item(PERSONAL, [env.folders["models"]], **article("Beta", DOI="10.1/b"))
@@ -102,7 +102,7 @@ def test_move_inside_tree(env: Env) -> None:
     assert zot.lib(GROUP).items[env.group_item(b)]["collections"] == [benchmarks]
 
 
-# 4
+# 4: personal item leaves tree
 def test_personal_item_leaves_tree(env: Env) -> None:
     zot = env.zot
     b = zot.add_item(PERSONAL, [env.folders["models"]], **article("Beta", DOI="10.1/b"))
@@ -114,7 +114,7 @@ def test_personal_item_leaves_tree(env: Env) -> None:
     assert zot.lib(PERSONAL).items[b]["collections"] == [env.outside]
 
 
-# 5
+# 5: group item trashed
 def test_group_item_trashed(env: Env) -> None:
     zot = env.zot
     b = zot.add_item(PERSONAL, [env.folders["models"], env.outside], **article("Beta", DOI="10.1/b"))
@@ -128,7 +128,7 @@ def test_group_item_trashed(env: Env) -> None:
     assert "Plan: 0 writes." in env.output, env.output
 
 
-# 6
+# 6: group duplicates merged
 def test_group_duplicates_merged(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -145,7 +145,7 @@ def test_group_duplicates_merged(env: Env) -> None:
     assert zot.lib(PERSONAL).version == before
 
 
-# 7
+# 7: one group duplicate trashed
 def test_one_group_duplicate_trashed(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -161,7 +161,7 @@ def test_one_group_duplicate_trashed(env: Env) -> None:
     assert "Plan: 0 writes." in env.output
 
 
-# 8
+# 8: same doi added on both sides
 def test_same_doi_added_on_both_sides(env: Env) -> None:
     zot = env.zot
     first_sync(env)
@@ -175,7 +175,7 @@ def test_same_doi_added_on_both_sides(env: Env) -> None:
     assert zot.children(GROUP, g, "attachment") == []
 
 
-# 9
+# 9: same url with utm
 def test_same_url_with_utm(env: Env) -> None:
     zot = env.zot
     first_sync(env)
@@ -186,7 +186,7 @@ def test_same_url_with_utm(env: Env) -> None:
     assert len(zot.top_items(GROUP)) == 1
 
 
-# 10
+# 10: identity conflict
 def test_identity_conflict(env: Env) -> None:
     zot = env.zot
     first_sync(env)
@@ -225,7 +225,7 @@ def test_identifier_match_before_identity(env: Env, choice: str | None) -> None:
     assert "Plan: 0 writes." in env.output
 
 
-# 11
+# 11: location conflict and choice
 def test_location_conflict_and_choice(env: Env) -> None:
     zot = env.zot
     b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
@@ -248,7 +248,7 @@ def test_location_conflict_and_choice(env: Env) -> None:
     assert choices[-1]["session"] == session.id
 
 
-# 12
+# 12: new conflict in open session
 def test_new_conflict_in_open_session(env: Env) -> None:
     zot = env.zot
     b = zot.add_item(PERSONAL, [env.root], **article("Beta", DOI="10.1/b"))
@@ -309,7 +309,7 @@ def test_choice_causes_new_conflict(env: Env, monkeypatch: pytest.MonkeyPatch) -
     assert zot.lib(PERSONAL).items[p]["volume"] == "3"
 
 
-# 13
+# 13: shared and private notes
 def test_shared_and_private_notes(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -342,7 +342,7 @@ def test_shared_and_private_notes(env: Env) -> None:
     assert "Plan: 0 writes." in env.output
 
 
-# 14
+# 14: prefixed tags only
 def test_prefixed_tags_only(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -359,7 +359,7 @@ def test_prefixed_tags_only(env: Env) -> None:
     assert zot.tags(PERSONAL, p) == ["red", "shared:group"]
 
 
-# 15
+# 15: fill empty
 def test_fill_empty(env: Env) -> None:
     zot = env.zot
     empty = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -374,7 +374,7 @@ def test_fill_empty(env: Env) -> None:
     assert zot.lib(PERSONAL).items[full]["publicationTitle"] == "Nature"
 
 
-# 16
+# 16: citation key line not copied
 def test_citation_key_line_not_copied(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(
@@ -386,7 +386,7 @@ def test_citation_key_line_not_copied(env: Env) -> None:
     assert data["extra"] == "tex.x: 1"
 
 
-# 17
+# 17: lock
 def test_lock(env: Env) -> None:
     lock = env.pair_dir / "state.lock"
     for process in holder(HOLD_WITH_PAIRLOCK, lock):
@@ -398,7 +398,7 @@ def test_lock(env: Env) -> None:
     assert not lock.exists()
 
 
-# 18
+# 18: zotero not running
 def test_zotero_not_running(env: Env) -> None:
     env.zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
     env.zot.down = True
@@ -407,7 +407,7 @@ def test_zotero_not_running(env: Env) -> None:
     assert versions(env.zot) == before
 
 
-# 19
+# 19: write guard
 def test_write_guard(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     zot = env.zot
     first_sync(env)
@@ -431,7 +431,7 @@ def test_write_guard(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     assert versions(zot) == before
 
 
-# 20
+# 20: concurrent edit 412
 def test_concurrent_edit_412(env: Env) -> None:
     zot = env.zot
     p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -453,7 +453,7 @@ def test_concurrent_edit_412(env: Env) -> None:
     assert zot.lib(PERSONAL).items[p]["abstractNote"] == "edited meanwhile"
 
 
-# 21
+# 21: dry run writes nothing
 def test_dry_run_writes_nothing(env: Env) -> None:
     zot = env.zot
     zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
@@ -470,7 +470,7 @@ def test_dry_run_writes_nothing(env: Env) -> None:
     assert (env.pair_dir / "state.json").read_bytes() == state
 
 
-# 22
+# 22: crash after first batch
 @pytest.mark.parametrize("lost", ["response", "connection"])
 def test_crash_after_first_batch(env: Env, lost: str) -> None:
     zot = env.zot
@@ -491,7 +491,7 @@ def test_crash_after_first_batch(env: Env, lost: str) -> None:
     assert sorted(m.personal for m in env.state().items) == sorted(keys)
 
 
-# 23
+# 23: fallback key file and revoked key
 def test_fallback_key_file_and_revoked_key(env: Env, tmp_path: Path) -> None:
     zot = env.zot
     (env.home / "local_key").unlink()

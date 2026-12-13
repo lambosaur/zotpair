@@ -1,4 +1,4 @@
-"""Read the tree of each side through the local API (spec section 6.1, step 5)."""
+"""Read the tree of each side through the local API."""
 
 from __future__ import annotations
 

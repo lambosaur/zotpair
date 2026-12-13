@@ -1,4 +1,4 @@
-"""The `init` and `status` commands (spec section 5)."""
+"""The `init` and `status` commands."""
 
 from __future__ import annotations
 

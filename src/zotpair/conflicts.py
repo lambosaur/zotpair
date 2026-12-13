@@ -1,4 +1,4 @@
-"""The conflicts file: write it, read the choices, validate them (spec sections 8.2 and 8.3)."""
+"""The conflicts file: write it, read the choices, validate them."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Apply a plan through the local API, in the order of spec section 6.4.
+"""Apply a plan through the local API, in the write order.
 
 Each write passes the write guard first. `state.json` is saved after each batch, so a crash or a
 412 response keeps the matches of the batches that Zotero accepted.

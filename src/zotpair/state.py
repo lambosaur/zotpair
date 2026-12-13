@@ -1,4 +1,4 @@
-"""The `state.json` of a pair: matches, snapshot and session (spec section 4.2)."""
+"""The `state.json` of a pair: matches, snapshot and session."""
 
 from __future__ import annotations
 

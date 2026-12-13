@@ -1,4 +1,4 @@
-"""The command line: `zotpair init | sync | status` (spec section 5)."""
+"""The command line: `zotpair init | sync | status`."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ def status_command(pair: str, verbose: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the CLI and exit with the exit code of spec section 5.1."""
+    """Run the CLI and exit with the exit code of `errors.Exit`."""
     try:
         result: Any = cli.main(args=argv, prog_name="zotpair", standalone_mode=False)
     except click.UsageError as exc:

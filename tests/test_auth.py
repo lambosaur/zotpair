@@ -149,7 +149,7 @@ def test_second_401_exits_4(env: Env) -> None:
     env.zot.authorize_answers.append((200, {"key": "b" * 32, "remember": True}))
     assert env.sync(interactive=True) == Exit.ZOTERO
     assert "rejected" in env.output[-1]
-    assert "Run the sync again in a terminal" in env.output[-1]  # the action, spec 9.1
+    assert "Run the sync again in a terminal" in env.output[-1]
     assert env.zot.top_items(GROUP) == {}
     last_run = env.state().last_run
     assert last_run is not None and last_run["result"] == "error"

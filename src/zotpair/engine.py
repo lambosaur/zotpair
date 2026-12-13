@@ -1,4 +1,4 @@
-"""Build the plan of a run from the snapshot and both trees (spec sections 6, 7 and 8).
+"""Build the plan of a run from the snapshot and both trees.
 
 The planner reads; it never writes. A change on one side only is applied to the other side.
 A change on both sides is a conflict, except where a rule merges both: prefixed tags merge as
@@ -1113,7 +1113,7 @@ class Planner:
         bp: dict[str, Any] | None,
         bg: dict[str, Any] | None,
     ) -> None:
-        """Copy metadata fields by the policy of the config (spec section 7)."""
+        """Copy metadata fields by the policy of the config."""
         policy = self.cfg.metadata_update
         fresh = bp is None or bg is None
         pf, gf = fields_of(p), fields_of(g)

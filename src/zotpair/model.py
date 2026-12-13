@@ -1,4 +1,4 @@
-"""The trees of a pair as zotpair sees them, and the field rules (spec sections 2 and 7)."""
+"""The trees of a pair as zotpair sees them, and the field rules."""
 
 from __future__ import annotations
 

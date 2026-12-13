@@ -1,4 +1,4 @@
-"""The write guard: every write must target the pair (spec section 3.3).
+"""The write guard: every write must target the pair.
 
 The local key has no scope, so zotpair checks each write before it sends it.
 """

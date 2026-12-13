@@ -1,4 +1,4 @@
-"""Session logs: JSON Lines, one event per line (spec section 4.4)."""
+"""Session logs: JSON Lines, one event per line."""
 
 from __future__ import annotations
 
