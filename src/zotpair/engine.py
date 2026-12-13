@@ -114,7 +114,7 @@ class Planner:
     ) -> None:
         self.cfg = cfg
         self.trees: dict[Side, Tree] = {"personal": personal, "group": group}
-        self.snap: dict[str, SideSnap] = state.snapshot
+        self.snap: dict[Side, SideSnap] = state.snapshot
         self.choices = choices or {}
         self.plan = Plan(
             items=[ItemMatch(m.personal, list(m.group)) for m in state.items],
@@ -492,7 +492,7 @@ class Planner:
                 (a for a in self.plan.actions if isinstance(a, CreateFolder) and a.source == ref),
                 None,
             )
-            if create is None or create.parent is None:
+            if create is None:
                 return None
             ref = create.parent
         return ref.key
@@ -633,9 +633,9 @@ class Planner:
         """Pair the copies that a run created before it lost Zotero's answer (the journal)."""
         for entry in self.journal:
             if entry.kind == "item":
-                self._recover_item(entry, entry.side)
+                self._recover_item(entry)
             else:
-                self._recover_note(entry, entry.side)
+                self._recover_note(entry)
 
     def _match_with(self, side: Side, key: str) -> ItemMatch | None:
         for match in self.plan.items:
@@ -645,12 +645,13 @@ class Planner:
                 return match
         return None
 
-    def _recover_item(self, entry: PendingCreate, side: Side) -> None:
+    def _recover_item(self, entry: PendingCreate) -> None:
         """Pair the copy of an item create, or of a create again that replaces a gone copy.
 
         The copy is paired even if its source left the tree or was deleted since the send:
         the removal rules then apply to the new pair in this run.
         """
+        side = entry.side
         src = other(side)
         source = self.trees[src].items.get(entry.source)  # None: deleted for good
         match = self._match_with(src, entry.source)
@@ -703,12 +704,13 @@ class Planner:
         # A note found by similarity has no known base: different texts become a conflict.
         self.plan.info.append(f"Recovered copy {copy.key} of item {entry.source} (lost answer).")
 
-    def _recover_note(self, entry: PendingCreate, side: Side) -> None:
+    def _recover_note(self, entry: PendingCreate) -> None:
         """Pair the copy of a child note create: the same content, or the most similar new note.
 
         The copy is paired even if its source note was deleted since the send:
         the trash rule of a note then applies to the new pair in this run.
         """
+        side = entry.side
         src = other(side)
         if entry.parent is None or self._note_pair(src, entry.source) is not None:
             return  # recorded when Zotero answered
@@ -923,17 +925,17 @@ class Planner:
         if p_in and g_in:
             assert p is not None and g is not None  # noqa: S101 - in_tree checks
             if sp.in_tree and sg.in_tree:
-                self.sync_pair(match, p, g, sp, sg, folders=True)
+                self.sync_pair(p, g, sp, sg, folders=True)
             elif sp.in_tree:
                 if self.mirror and not self.same_place(p, g):
                     refs = self.map_folders("group", g.folders)
                     self.set_folders("personal", p, refs, "move like the group copy")
-                self.sync_pair(match, p, g, sp, sg, folders=False)
+                self.sync_pair(p, g, sp, sg, folders=False)
             elif sg.in_tree:
                 if self.mirror and not self.same_place(p, g):
                     refs = self.map_folders("personal", p.folders)
                     self.set_folders("group", g, refs, "back into the tree")
-                self.sync_pair(match, p, g, sp, sg, folders=False)
+                self.sync_pair(p, g, sp, sg, folders=False)
             else:
                 self.fresh_pair(match, p, g)
         elif p_in:
@@ -1042,13 +1044,12 @@ class Planner:
             p, g = (source, target) if side == "group" else (target, source)
             sp = self.snap["personal"].items.get(p.key)
             sg = self.snap["group"].items.get(g.key)
-            self.sync_pair(match, p, g, sp, sg, folders=False)
+            self.sync_pair(p, g, sp, sg, folders=False)
             return
         self.create(side, source, replaces=keys[0] if keys else None)
 
     def sync_pair(
         self,
-        match: ItemMatch,
         p: Item,
         g: Item,
         sp: ItemSnap | None,
@@ -1080,7 +1081,7 @@ class Planner:
             g_refs += self.map_folders("personal", p.folders)
             self.set_folders("personal", p, list(dict.fromkeys(p_refs)), "add the group folders")
             self.set_folders("group", g, list(dict.fromkeys(g_refs)), "add the personal folders")
-        self.sync_pair(match, p, g, None, None, folders=False)
+        self.sync_pair(p, g, None, None, folders=False)
 
     def location_conflict(self, p: Item, g: Item) -> None:
         """Handle an item in different folders on each side."""
@@ -1570,7 +1571,7 @@ def build_snapshot(
     before: dict[Side, Tree],
     after: dict[Side, Tree],
     written: dict[Side, set[str]],
-) -> dict[str, SideSnap]:
+) -> dict[Side, SideSnap]:
     """Return the snapshot of both trees for the matched items and all tree folders.
 
     An object takes its state from `after` (read after the writes) when this run wrote it or did
@@ -1578,7 +1579,7 @@ def build_snapshot(
     the run then differs from the snapshot, and the next run carries it.
     """
     planner = Planner(cfg, state, after["personal"], after["group"])
-    result: dict[str, SideSnap] = {}
+    result: dict[Side, SideSnap] = {}
     for side in SIDES:
         snap = SideSnap()
         keys = (

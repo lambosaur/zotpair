@@ -7,6 +7,7 @@ import pytest
 from tests.conftest import GROUP, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from zotpair.errors import Exit
+from zotpair.model import Side
 from zotpair.state import State
 
 
@@ -208,7 +209,8 @@ def test_new_empty_field_no_false_conflict(env: Env) -> None:
     p, g = matched_pair(env)
     path = env.pair_dir / "state.json"
     state = State.load(path)
-    for side, key in (("personal", p), ("group", g)):
+    pairs: tuple[tuple[Side, str], ...] = (("personal", p), ("group", g))
+    for side, key in pairs:
         state.snapshot[side].items[key].fields.pop("volume")  # as before a schema update
     state.save(path)
     zot.edit(GROUP, g, volume="5")

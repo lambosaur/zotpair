@@ -240,7 +240,7 @@ class Applier:
             ready: list[tuple[CreateFolder, str | None]] = []
             for action in pending:
                 try:
-                    parent = self.folder_key(action.parent, action.side) if action.parent else None
+                    parent = self.folder_key(action.parent, action.side)
                 except UnresolvedRef:
                     continue
                 ready.append((action, parent))

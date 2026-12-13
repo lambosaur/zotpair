@@ -64,11 +64,11 @@ def write_private(path: Path, text: str) -> None:
         raise
 
 
-def stamp(moment: datetime | None = None) -> str:
+def stamp() -> str:
     """Return a local time stamp for file names: `YYYY-MM-DDTHHMMSS`."""
-    return (moment or datetime.now()).strftime("%Y-%m-%dT%H%M%S")
+    return datetime.now().strftime("%Y-%m-%dT%H%M%S")
 
 
-def iso(moment: datetime | None = None) -> str:
+def iso() -> str:
     """Return a local time for file content: `YYYY-MM-DDTHH:MM:SS`."""
-    return (moment or datetime.now()).strftime("%Y-%m-%dT%H:%M:%S")
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")

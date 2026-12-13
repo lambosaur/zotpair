@@ -41,8 +41,6 @@ TYPE_FIELDS: dict[str, list[str]] = {
     ],
     "preprint": [*COMMON_FIELDS, "repository", "archiveID", "DOI", "libraryCatalog"],
     "book": [*COMMON_FIELDS, "publisher", "place", "ISBN", "edition"],
-    "webpage": [*COMMON_FIELDS, "websiteTitle", "websiteType"],
-    "computerProgram": [*COMMON_FIELDS, "company", "programmingLanguage", "versionNumber"],
 }
 
 
@@ -68,8 +66,6 @@ class FakeZotero:
         self.server_id = SERVER_ID
         self.api_keys: set[str] = set()
         self.authorize_answers: list[tuple[int, dict[str, Any]]] = []
-        self.tokens: set[str] = set()
-        self.requests: list[tuple[str, str]] = []
         self.down = False
         self.write_count = 0
         self.lose_response_at: int | None = None  # apply this write, then drop the connection
@@ -194,12 +190,12 @@ class FakeZotero:
         """Return the tag names of an item."""
         return sorted(t["tag"] for t in self.lib(prefix).items[key].get("tags", []))
 
-    def top_items(self, prefix: str, live: bool = True) -> dict[str, dict[str, Any]]:
-        """Return the top-level items of a library (not in the trash, by default)."""
+    def top_items(self, prefix: str) -> dict[str, dict[str, Any]]:
+        """Return the top-level items of a library that are not in the trash."""
         return {
             k: d
             for k, d in self.lib(prefix).items.items()
-            if not d.get("parentItem") and not (live and d.get("deleted"))
+            if not d.get("parentItem") and not d.get("deleted")
         }
 
     def children(self, prefix: str, parent: str, item_type: str) -> list[dict[str, Any]]:
@@ -222,7 +218,7 @@ class FakeZotero:
         """Return an httpx client served by this fake."""
         return httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(self.handle))
 
-    def _obj(self, lib: FakeLibrary, data: dict[str, Any]) -> dict[str, Any]:
+    def _obj(self, data: dict[str, Any]) -> dict[str, Any]:
         return {"key": data["key"], "version": data["version"], "data": dict(data)}
 
     def _json(
@@ -244,7 +240,6 @@ class FakeZotero:
             raise httpx.ConnectError("Connection refused", request=request)
         path = request.url.path.removeprefix("/api/").strip("/")
         query = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
-        self.requests.append((request.method, path))
         if request.method == "GET":
             return self._get(path, query)
         return self._write(request, path)
@@ -284,7 +279,7 @@ class FakeZotero:
             return trashed or not d.get("deleted")
 
         if rest == ["collections"]:
-            return self._json([self._obj(lib, c) for c in lib.collections.values()])
+            return self._json([self._obj(c) for c in lib.collections.values()])
         if len(rest) == 3 and rest[0] == "collections" and rest[2] == "items":
             key = rest[1]
             if key not in lib.collections:
@@ -292,7 +287,7 @@ class FakeZotero:
             tops = [d for d in lib.items.values() if key in d.get("collections", [])]
             keys = {d["key"] for d in tops}
             kids = [d for d in lib.items.values() if d.get("parentItem") in keys]
-            return self._json([self._obj(lib, d) for d in tops + kids if visible(d)])
+            return self._json([self._obj(d) for d in tops + kids if visible(d)])
         if rest == ["items"]:
             items = list(lib.items.values())
             if "itemKey" in query:
@@ -302,21 +297,19 @@ class FakeZotero:
                 listed = [d for d in items if d["key"] in wanted and not d.get("deleted")]
                 keys = {d["key"] for d in listed}
                 kids = [d for d in items if d.get("parentItem") in keys and not d.get("deleted")]
-                return self._json([self._obj(lib, d) for d in listed + kids])
-            return self._json([self._obj(lib, d) for d in items if visible(d)])
-        if len(rest) == 2 and rest[0] == "items" and rest[1] != "trash":
+                return self._json([self._obj(d) for d in listed + kids])
+            return self._json([self._obj(d) for d in items if visible(d)])
+        if len(rest) == 2 and rest[0] == "items":
             item = lib.items.get(rest[1])  # one item, trashed or not
             if item is None:
                 return httpx.Response(404, text="Not found")
-            return self._json(self._obj(lib, item))
+            return self._json(self._obj(item))
         if len(rest) == 3 and rest[0] == "items" and rest[2] == "children":
             kids = [d for d in lib.items.values() if d.get("parentItem") == rest[1]]
-            return self._json([self._obj(lib, d) for d in kids if visible(d)])
+            return self._json([self._obj(d) for d in kids if visible(d)])
         return httpx.Response(404, text=f"No endpoint {path}")
 
     def _check_auth(self, request: httpx.Request) -> httpx.Response | None:
-        if request.headers.get("Zotero-Server-ID") != self.server_id:
-            return httpx.Response(428, text="Zotero-Server-ID required")
         if request.headers.get("Zotero-API-Key") not in self.api_keys:
             return httpx.Response(
                 401, headers={"WWW-Authenticate": 'Zotero-API-Key realm="Zotero Local API"'}
@@ -341,11 +334,6 @@ class FakeZotero:
         lib = self.libs["/".join(parts[:2])]
         rest = parts[2:]
         if request.method == "POST" and rest in (["items"], ["collections"]):
-            token = request.headers.get("Zotero-Write-Token")
-            if token:
-                if token in self.tokens:
-                    return httpx.Response(412, text="Write token already used")
-                self.tokens.add(token)
             response = self._post_objects(lib, rest[0], json.loads(request.content))
         elif request.method == "DELETE" and rest[0] == "collections":
             response = self._delete_collection(lib, rest[1], request)

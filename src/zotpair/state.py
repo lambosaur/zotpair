@@ -8,12 +8,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from zotpair.errors import ConfigError
-from zotpair.model import Side
+from zotpair.model import SIDES, Side
 from zotpair.paths import write_private
 
 SCHEMA = 2  # 2: pending_creates (recovery journal)
 READABLE_SCHEMAS = (1, 2)
-SIDES = ("personal", "group")
 
 
 @dataclass
@@ -104,7 +103,7 @@ class State:
     items: list[ItemMatch] = field(default_factory=list)
     folders: list[KeyPair] = field(default_factory=list)
     notes: list[KeyPair] = field(default_factory=list)
-    snapshot: dict[str, SideSnap] = field(
+    snapshot: dict[Side, SideSnap] = field(
         default_factory=lambda: {side: SideSnap() for side in SIDES}
     )
     session: Session | None = None

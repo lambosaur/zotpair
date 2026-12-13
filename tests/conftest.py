@@ -38,7 +38,6 @@ class Env:
     folders: dict[str, str]  # personal subfolder name -> key
     outside: str  # a personal collection outside the tree
     output: list[str] = field(default_factory=list)
-    answers: int = 0
 
     @property
     def pair_dir(self) -> Path:

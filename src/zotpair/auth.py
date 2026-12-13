@@ -167,7 +167,7 @@ def authorize(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
-    pair: str = "<pair>",
+    pair: str,
 ) -> str:
     """Run the authorization flow and store the key. Return the key; `api.key` stays unset.
 
@@ -204,7 +204,7 @@ def ensure_key(
     interactive: bool,
     say: Callable[[str], None],
     wait: Callable[[], None],
-    pair: str = "<pair>",
+    pair: str,
 ) -> str:
     """Return the stored key, or run the authorization flow if there is none."""
     key = store.get()
