@@ -693,7 +693,11 @@ class Planner:
             match.personal = copy.key
         if item_content_hash(copy.data) == entry.content_hash:
             # The copy holds what was sent: that is the base of both items.
-            for item, base_side, key in ((copy, side, copy.key), (source, src, entry.source)):
+            bases: tuple[tuple[Item | None, Side, str], ...] = (
+                (copy, side, copy.key),
+                (source, src, entry.source),
+            )
+            for item, base_side, key in bases:
                 self.item_bases[(base_side, key)] = ItemSnap(
                     in_tree=True,
                     folders=sorted(item.folders) if item else [],

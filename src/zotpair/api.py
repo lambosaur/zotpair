@@ -20,6 +20,7 @@ from zotpair.errors import (
     KeyRejected,
     ZoteroUnavailable,
 )
+from zotpair.model import Side
 
 BASE_URL = "http://localhost:23119/api/"
 BATCH = 50  # objects per write request, and keys per read by key
@@ -32,7 +33,7 @@ log = logging.getLogger("zotpair.api")
 class Library:
     """One library on the local API: `users/0` or `groups/<id>`."""
 
-    side: str  # personal | group
+    side: Side
     prefix: str
 
     @classmethod

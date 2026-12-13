@@ -153,7 +153,7 @@ class State:
         if data.get("schema") != SCHEMA:
             raise ValueError(f"schema {data.get('schema')!r}, expected {SCHEMA}")
         matches = data["matches"]
-        snapshot = {
+        snapshot: dict[Side, SideSnap] = {
             side: SideSnap(
                 items={k: ItemSnap(**v) for k, v in data["snapshot"][side]["items"].items()},
                 folders={k: FolderSnap(**v) for k, v in data["snapshot"][side]["folders"].items()},
