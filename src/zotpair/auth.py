@@ -65,8 +65,6 @@ class KeyStore:
             parts = line.split()
             if len(parts) == 2:
                 keys[parts[0]] = parts[1]
-            elif len(parts) == 1:  # one key without server id: the older format of this file
-                keys.setdefault(self.server_id, parts[0])
         return keys
 
     def _write_file(self, keys: dict[str, str]) -> None:

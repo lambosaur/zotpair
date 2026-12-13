@@ -11,8 +11,7 @@ from zotpair.errors import ConfigError
 from zotpair.model import SIDES, Side
 from zotpair.paths import write_private
 
-SCHEMA = 2  # 2: pending_creates (recovery journal)
-READABLE_SCHEMAS = (1, 2)
+SCHEMA = 1
 
 
 @dataclass
@@ -35,9 +34,7 @@ class KeyPair:
 class ItemSnap:
     """The state of one item on one side at the end of the last clean `--execute` run."""
 
-    version: int
     in_tree: bool
-    trashed: bool
     folders: list[str]
     fields: dict[str, Any]
     tags: list[str]  # prefixed tags only
@@ -50,7 +47,6 @@ class FolderSnap:
 
     name: str
     parent: str
-    version: int
 
 
 @dataclass
@@ -68,7 +64,7 @@ class ConflictRecord:
     id: int
     type: str
     fingerprint: str
-    options: list[str] = field(default_factory=list)  # empty in older state files
+    options: list[str]
 
 
 @dataclass
@@ -154,8 +150,8 @@ class State:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> State:
         """Build the state from the content of `state.json`."""
-        if data.get("schema") not in READABLE_SCHEMAS:
-            raise ValueError(f"schema {data.get('schema')!r}, expected one of {READABLE_SCHEMAS}")
+        if data.get("schema") != SCHEMA:
+            raise ValueError(f"schema {data.get('schema')!r}, expected {SCHEMA}")
         matches = data["matches"]
         snapshot = {
             side: SideSnap(
@@ -184,7 +180,6 @@ class State:
             session=session,
             last_run=data.get("last_run"),
             pending_creates=[PendingCreate(**p) for p in data.get("pending_creates", [])],
-            # "pending_uploads" (PDF push, removed from v1) is ignored: nothing can retry them.
         )
         state.validate()
         return state

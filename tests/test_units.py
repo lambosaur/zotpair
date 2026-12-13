@@ -117,7 +117,7 @@ def test_conflicts_file_validation(tmp_path: Path) -> None:
     session = Session(
         id="S1",
         conflicts_file="c.yaml",
-        conflicts=[ConflictRecord(1, "location", "location:A:B")],
+        conflicts=[ConflictRecord(1, "location", "location:A:B", ["personal", "group"])],
     )
     path = tmp_path / "c.yaml"
     path.write_text(
@@ -165,24 +165,6 @@ def test_state_round_trip(tmp_path: Path) -> None:
     path.write_text('{"schema": 99}')
     with pytest.raises(ConfigError, match="not valid"):
         State.load(path)
-
-
-@pytest.mark.parametrize(
-    "pending",
-    [[], [{"personal_attachment": "A", "group_attachment": "", "filename": "a.pdf"}]],
-)
-def test_state_ignores_pending_uploads(tmp_path: Path, pending: list[object]) -> None:
-    """A state file of the PDF push era loads; its pending uploads are dropped on the next save."""
-    import json
-
-    data = json.loads(State(items=[ItemMatch("A", ["B"])]).to_json())
-    data["pending_uploads"] = pending
-    path = tmp_path / "state.json"
-    path.write_text(json.dumps(data))
-    state = State.load(path)
-    assert state.items == [ItemMatch("A", ["B"])]
-    state.save(path)
-    assert "pending_uploads" not in json.loads(path.read_text())
 
 
 BASE = "personal: {collection: A}\ngroup: {id: 1}\n"

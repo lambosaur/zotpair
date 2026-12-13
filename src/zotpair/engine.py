@@ -693,9 +693,7 @@ class Planner:
             # The copy holds what was sent: that is the base of both items.
             for item, base_side, key in ((copy, side, copy.key), (source, src, entry.source)):
                 self.item_bases[(base_side, key)] = ItemSnap(
-                    version=item.version if item else 0,
                     in_tree=True,
-                    trashed=False,
                     folders=sorted(item.folders) if item else [],
                     fields=self.fields_of(copy),
                     tags=prefixed(tag_names(copy.data), self._tag_prefix(copy)),
@@ -865,9 +863,7 @@ class Planner:
     def item_snap(self, item: Item) -> ItemSnap:
         """Return the snapshot entry of an item in its current state."""
         return ItemSnap(
-            version=item.version,
             in_tree=self.in_tree(item),
-            trashed=item.trashed,
             folders=sorted(item.folders),
             fields=self.fields_of(item),
             tags=prefixed(tag_names(item.data), self._tag_prefix(item)),
@@ -1597,9 +1593,7 @@ def build_snapshot(
         folders.update({k: f for k, f in before[side].folders.items() if k in folders})
         folders.update({k: after[side].folders[k] for k in written[side] if k in after[side].folders})
         for key, folder in folders.items():
-            snap.folders[key] = FolderSnap(
-                name=folder.name, parent=folder.parent, version=folder.version
-            )
+            snap.folders[key] = FolderSnap(name=folder.name, parent=folder.parent)
         result[side] = snap
     return result
 

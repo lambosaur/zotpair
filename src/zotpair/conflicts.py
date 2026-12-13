@@ -124,7 +124,7 @@ def read(path: Path, session: Session) -> Choices:
                 f'{path}: entry {entry_id} has type "{entry.get("type")}", '
                 f'expected "{record.type}". Change only the choice fields.'
             )
-        options = record.options or entry.get("options") or []
+        options = record.options
         choice = entry.get("choice")
         if choice is None or choice not in options:
             result.open_entries.append(entry)

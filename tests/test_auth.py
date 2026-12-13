@@ -85,9 +85,9 @@ def test_two_databases_in_fallback_file(env: Env) -> None:
     assert KeyStore(env.home, "THIRDDB00001").get() == "t" * 32
 
 
-def test_single_token_file_migrates(env: Env) -> None:
+def test_single_token_line_is_ignored(env: Env) -> None:
     (env.home / "local_key").write_text(KEY + "\n")
-    assert KeyStore(env.home, SERVER_ID).get() == KEY
+    assert KeyStore(env.home, SERVER_ID).get() is None
 
 
 def test_failed_delete_stops_retry(env: Env, memory_keyring: MemoryKeyring) -> None:

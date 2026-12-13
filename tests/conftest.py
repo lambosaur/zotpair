@@ -14,7 +14,7 @@ import keyring.errors
 import pytest
 from keyring.backends import fail
 
-from tests.fake_zotero import GROUP_ID, FakeZotero
+from tests.fake_zotero import GROUP_ID, SERVER_ID, FakeZotero
 from zotpair import config
 from zotpair.api import LocalApi
 from zotpair.errors import Exit, ZotpairError
@@ -164,5 +164,5 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
     outside = zot.add_collection(PERSONAL, "OTHER", projects)
     text = config.render("00_all_projects/PANORAMA", "test", GROUP_ID, "Test group")
     write_private(home / "pairs" / PAIR / "config.yaml", text)
-    write_private(home / "local_key", KEY + "\n")
+    write_private(home / "local_key", f"{SERVER_ID} {KEY}\n")
     return Env(zot=zot, home=home, root=root, folders=folders, outside=outside)
