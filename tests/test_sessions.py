@@ -8,10 +8,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.conftest import GROUP, PERSONAL, Env
+from tests.conftest import GROUP, PAIR, PERSONAL, Env
 from tests.test_acceptance import article, first_sync
 from tests.test_recovery import reject_once, title_only
-from zotpair import engine, logs
+from zotpair import cli, engine, logs
+from zotpair.api import LocalApi
 from zotpair.errors import Exit
 from zotpair.state import State
 
@@ -472,3 +473,13 @@ def test_snapshot_entry_keys(env: Env) -> None:
     assert env.sync() == Exit.OK, env.output
     snap = json.loads((env.pair_dir / "state.json").read_text())["snapshot"]["personal"]["items"][a]
     assert {"in_tree", "folders", "fields", "tags", "notes"} <= set(snap)
+
+
+def test_verbose_only_after_the_command(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "make_api", lambda: LocalApi(client=env.zot.client()))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--verbose", "sync", PAIR])
+    assert stop.value.code == Exit.ERROR
+    assert "No such option '--verbose'" in capsys.readouterr().err
