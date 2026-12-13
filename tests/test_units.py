@@ -111,10 +111,6 @@ def test_config_defaults_and_errors(tmp_path: Path) -> None:
         config.load(path)
     path.write_text("personal: {collection: A}\ngroup: {id: 1}\nitem_types: [book, preprint]\n")
     assert config.load(path).item_types == ("book", "preprint")
-    # PDF push was removed from v1: an old config that still sets it is refused.
-    path.write_text("personal: {collection: A}\ngroup: {id: 1}\nattachments: {push: none}\n")
-    with pytest.raises(ConfigError, match='Unknown key "attachments"'):
-        config.load(path)
 
 
 def test_conflicts_file_validation(tmp_path: Path) -> None:

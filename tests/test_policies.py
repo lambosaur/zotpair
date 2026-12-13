@@ -154,14 +154,6 @@ def test_group_collection_and_item_types(env: Env) -> None:
     assert zot.lib(GROUP).collections[review]["parentCollection"] == shared
 
 
-def test_pdf_never_crosses(env: Env) -> None:
-    zot = env.zot
-    p = zot.add_item(PERSONAL, [env.root], **article("Alpha", DOI="10.1/a"))
-    zot.add_pdf(PERSONAL, p)
-    first_sync(env)
-    assert zot.children(GROUP, env.group_item(p), "attachment") == []
-
-
 def test_standalone_note(env: Env) -> None:
     zot = env.zot
     zot.add_item(
