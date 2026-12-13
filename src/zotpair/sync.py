@@ -238,8 +238,8 @@ def _sync_once(name: str, execute: bool, api: LocalApi, console: Console) -> Exi
                 )
             pair = resolve_pair(api, name, config_path, cfg)
             return _run(pair, state, state_path, execute, api, console, log, run, server_id)
-        # A stop on conflicts records its own last_run; a rejected key is retried by run_sync.
-        except (ConflictsOpen, KeyRejected) as exc:
+        # A stop on conflicts records its own last_run.
+        except ConflictsOpen as exc:
             with contextlib.suppress(OSError):
                 log.event("error", message=str(exc), exit=int(exc.exit_code))
             raise

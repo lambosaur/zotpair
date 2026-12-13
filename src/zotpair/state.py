@@ -139,9 +139,12 @@ class State:
         if not path.exists():
             return cls()
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return cls.from_dict(data)
-        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ConfigError(f"Cannot read {path}: {exc}") from exc
+        try:
+            return cls.from_dict(json.loads(text))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ConfigError(
                 f"State file {path} is not valid ({exc}). zotpair writes this file: "
                 "restore it from a backup, or move it away to start the pair again."

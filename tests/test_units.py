@@ -165,6 +165,13 @@ def test_state_round_trip(tmp_path: Path) -> None:
         State.load(path)
 
 
+def test_unreadable_state_says_cannot_read(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    path.mkdir()  # a folder in place of the file: reading it fails, the data is not "invalid"
+    with pytest.raises(ConfigError, match="Cannot read"):
+        State.load(path)
+
+
 BASE = "personal: {collection: A}\ngroup: {id: 1}\n"
 
 

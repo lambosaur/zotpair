@@ -86,6 +86,11 @@ class LocalApi:
                     "Zotero may have applied it. Run the sync again: zotpair finds the items "
                     "and notes it created."
                 ) from exc
+            if connected:
+                raise ZoteroUnavailable(
+                    f"Zotero stopped answering ({exc.__class__.__name__}). It may be busy with a "
+                    "large library: run the sync again."
+                ) from exc
             raise ZoteroUnavailable(
                 f"Zotero is not reachable at {BASE_URL} ({exc.__class__.__name__}). "
                 "Start the Zotero app, and check Settings > Advanced > "

@@ -57,10 +57,15 @@ def lost(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadError("Connection lost", request=request)
 
 
-def test_read_lost_after_connect_is_unavailable() -> None:
-    # A read changes nothing: a lost answer to a GET is not a lost write.
-    with pytest.raises(ZoteroUnavailable, match="not reachable"):
-        api_with(lost).get_json(f"{PERSONAL}/collections")
+def slow(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("Read timed out", request=request)
+
+
+@pytest.mark.parametrize("handler", [lost, slow])
+def test_read_lost_after_connect_says_stopped_answering(handler: Handler) -> None:
+    # A read changes nothing: a lost answer to a GET is not a lost write, and Zotero is running.
+    with pytest.raises(ZoteroUnavailable, match="stopped answering"):
+        api_with(handler).get_json(f"{PERSONAL}/collections")
 
 
 def test_missing_group_exits_5(env: Env) -> None:
